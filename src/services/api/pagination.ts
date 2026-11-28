@@ -16,3 +16,27 @@ export function normalizePage<T>(data: unknown): Paginated<T> {
 }
 
 export const DRF_PAGE_SIZE = 10;
+
+type PageResult<E> = { data?: unknown; error?: E };
+type PageQuery<E> = (req: { url: string; params?: Record<string, unknown> }) => PromiseLike<PageResult<E>> | PageResult<E>;
+
+/**
+ * Every page of a DRF list, for small reference lists the UI must show in full (units, categories). Reading only the
+ * first page silently drops entries (DRF's default page size is 10). Stops after `maxPages` as a safety net.
+ */
+export async function fetchEveryPage<T, E>(
+  baseQuery: PageQuery<E>,
+  url: string,
+  params: Record<string, unknown> = {},
+  maxPages = 50,
+): Promise<{ data: T[]; error?: undefined } | { error: E; data?: undefined }> {
+  const all: T[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const res = await baseQuery({ url, params: { ...params, page } });
+    if (res.error !== undefined) return { error: res.error };
+    const chunk = normalizePage<T>(res.data);
+    all.push(...chunk.results);
+    if (!chunk.next || chunk.results.length === 0) break;
+  }
+  return { data: all };
+}
