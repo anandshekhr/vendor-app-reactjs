@@ -21,6 +21,7 @@ import {
   useRegisterBarcodeMutation,
   useUpdateProductMutation,
 } from './api';
+import { unitFitsCategory, unitsForCategory } from './units';
 import { BARCODE_TYPES, emptyProduct, MAX_IMAGE_BYTES, productSchema, toFormData, toProductPayload, type ProductFormValues } from './productSchema';
 
 function fromProduct(p: ProductDetail, barcode: string | null, barcodeType: string | null): ProductFormValues {
@@ -66,7 +67,7 @@ export function ProductFormPage() {
     resolver: zodResolver(productSchema),
     defaultValues: { ...emptyProduct, barcode: search.get('barcode') ?? '' },
   });
-  const { register, handleSubmit, formState, reset, watch, setError } = form;
+  const { register, handleSubmit, formState, reset, watch, setError, setValue, getValues } = form;
   const errors = formState.errors;
 
   useEffect(() => {
@@ -79,6 +80,13 @@ export function ProductFormPage() {
   }, [imagePreview]);
 
   const discountType = watch('discount_type');
+  const categoryId = watch('category');
+  const unitId = watch('unit');
+  // Units follow the category (its own, else its parent's); every unit when the category sets none.
+  const unitChoices = useMemo(
+    () => unitsForCategory(categories.data ?? [], units.data ?? [], categoryId, unitId),
+    [categories.data, units.data, categoryId, unitId],
+  );
   const originalBarcode = productV2.data?.barcode ?? '';
 
   const onSubmit = handleSubmit(async (values) => {
@@ -153,7 +161,15 @@ export function ProductFormPage() {
                 <Input {...register('name')} />
               </Field>
               <Field label="Category" error={errors.category?.message}>
-                <Select {...register('category')} disabled={categories.isLoading}>
+                <Select
+                  {...register('category', {
+                    // Picking another category clears a unit it doesn't use.
+                    onChange: (e: { target: { value: string } }) => {
+                      if (!unitFitsCategory(categories.data ?? [], units.data ?? [], e.target.value, getValues('unit'))) setValue('unit', '');
+                    },
+                  })}
+                  disabled={categories.isLoading}
+                >
                   <option value="">Uncategorised</option>
                   {(categories.data ?? []).map((c) => (
                     <option key={c.id} value={c.id}>
@@ -162,10 +178,14 @@ export function ProductFormPage() {
                   ))}
                 </Select>
               </Field>
-              <Field label="Unit of measurement" error={errors.unit?.message}>
-                <Select {...register('unit')} disabled={units.isLoading}>
+              <Field
+                label="Unit of measurement"
+                error={errors.unit?.message}
+                hint={unitChoices.limited ? 'Units used for this category.' : undefined}
+              >
+                <Select {...register('unit')} disabled={units.isLoading || categories.isLoading}>
                   <option value="">Not specified</option>
-                  {(units.data ?? []).map((u) => (
+                  {unitChoices.units.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.name} ({u.code})
                     </option>

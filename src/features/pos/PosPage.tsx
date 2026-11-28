@@ -35,7 +35,7 @@ import { formatCurrency, formatRelative } from '@/utils/format';
 import { uuid } from '@/utils/id';
 import { isValidIndianMobile, normalizeIndianMobile } from '@/utils/phone';
 import type { PosPaymentMethod, PosProduct } from '@/types/api';
-import { refreshCatalogue, findCachedByBarcode, searchCached } from '@/features/offline-sync/catalogue';
+import { deductCachedStock, refreshCachedProduct, refreshCatalogue, findCachedByBarcode, searchCached } from '@/features/offline-sync/catalogue';
 import { BarcodeScanner } from '@/features/scanner/BarcodeScanner';
 import { useLazyPosLookupBarcodeQuery, usePosCheckoutMutation } from './api';
 import { cartCleared, customerChanged, estimateTotal, itemCount, lineRemoved, paymentMethodChanged, productAdded, quantitySet } from './posSlice';
@@ -167,6 +167,14 @@ export function PosPage() {
     }
   }, [online, catalogueSyncedAt, syncCatalogue]);
 
+  // Online with an outdated catalogue (stock changes from online orders and adjustments): refresh it quietly once.
+  const quietRefreshDone = useRef(false);
+  useEffect(() => {
+    if (!online || !stale || catalogueSyncedAt === undefined || quietRefreshDone.current) return;
+    quietRefreshDone.current = true;
+    void refreshCatalogue().catch(() => undefined);
+  }, [online, stale, catalogueSyncedAt]);
+
   const filtered = useMemo(() => (category ? results.filter((p) => p.category_name === category) : results), [results, category]);
   const quantities = useMemo(() => new Map(cart.lines.map((l) => [l.product.id, l.quantity])), [cart.lines]);
 
@@ -179,7 +187,10 @@ export function PosPage() {
   const handleScan = async (code: string) => {
     if (navigator.onLine) {
       const res = await lookupBarcode(code);
-      if (res.data) return addProduct(res.data);
+      if (res.data) {
+        void refreshCachedProduct(res.data).catch(() => undefined);
+        return addProduct(res.data);
+      }
       if (isApiError(res.error) && res.error.status === 404) return toast.error(`No active product for barcode ${code}`);
       // Network trouble: fall through to the cached catalogue.
     }
@@ -225,6 +236,8 @@ export function PosPage() {
         customerPhone: order.customer_phone,
         paidConfirmed: order.is_paid,
       });
+      // The server took the stock off; show the same on this device's POS grid straight away.
+      await deductCachedStock(cart.lines.map((l) => ({ productId: l.product.id, quantity: l.quantity }))).catch(() => undefined);
       dispatch(cartCleared());
       setCartOpen(false);
     } catch (err) {
@@ -265,6 +278,8 @@ export function PosPage() {
         customerPhone: sale.customerPhone,
         paidConfirmed: false,
       });
+      // Keep the till's counts right until the sale syncs (the server then takes the same stock off).
+      await deductCachedStock(sale.items.map((i) => ({ productId: i.productId, quantity: i.quantity }))).catch(() => undefined);
       dispatch(cartCleared());
       setCartOpen(false);
       toast.info('Sale saved offline', 'It will sync automatically when you are back online.');

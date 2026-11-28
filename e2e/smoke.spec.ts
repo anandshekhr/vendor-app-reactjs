@@ -44,6 +44,8 @@ test('POS: scan by barcode entry and check out with cash', async ({ page }) => {
   await login(page);
   await page.goto('/pos');
   await expect(page.getByText(/Catalogue: \d+ products/)).toBeVisible({ timeout: 15_000 });
+  const milkTile = page.getByRole('button', { name: /^Add Amul Taaza Milk 500ml/ }).first();
+  await expect(milkTile).toContainText('40 left');
   await page.getByLabel('Barcode').fill('890100000100');
   await page.getByRole('button', { name: 'Look up' }).click();
   await page.getByLabel('Barcode').fill('890100000100');
@@ -54,6 +56,24 @@ test('POS: scan by barcode entry and check out with cash', async ({ page }) => {
   await page.getByRole('button', { name: /Charge/ }).first().click();
   await expect(page.getByRole('heading', { name: /Sale #\d+ completed/ })).toBeVisible();
   await expect(page.getByText('PAID')).toBeVisible();
+  // The till shows the stock left straight after the sale.
+  await page.keyboard.press('Escape');
+  await expect(milkTile).toContainText('38 left');
+});
+
+test('product form: units follow the chosen category', async ({ page }) => {
+  await login(page);
+  await page.goto('/products/new');
+  const unit = page.getByLabel('Unit of measurement');
+  const options = () => unit.locator('option').allTextContents();
+  await expect.poll(options).toEqual(['Not specified', 'Piece (pc)', 'Kilogram (kg)', 'Litre (l)']);
+  await unit.selectOption({ label: 'Kilogram (kg)' });
+  await page.getByLabel('Category').selectOption({ label: 'Dairy' });
+  await expect.poll(options).toEqual(['Not specified', 'Litre (l)', 'Piece (pc)']);
+  await expect(unit).toHaveValue(''); // kilogram isn't used for Dairy, so it was cleared
+  await expect(page.getByText('Units used for this category.')).toBeVisible();
+  await page.getByLabel('Category').selectOption({ label: 'Bakery' });
+  await expect.poll(options).toEqual(['Not specified', 'Piece (pc)', 'Kilogram (kg)', 'Litre (l)']);
 });
 
 test('POS offline: cash sale is queued with a provisional receipt and syncs when back online', async ({ page, context }) => {

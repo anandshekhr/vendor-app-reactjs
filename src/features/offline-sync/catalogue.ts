@@ -73,3 +73,21 @@ export async function searchCached(query: string, limit = 40, database: PosDatab
   if (!q) return database.products.orderBy('searchText').limit(limit).toArray();
   return database.products.filter((p) => p.searchText.includes(q)).limit(limit).toArray();
 }
+
+/**
+ * After a sale (online, or queued offline), take the sold quantities off the device's catalogue so the POS grid shows
+ * what is left without waiting for the next full sync. The server has its own count; a full sync replaces these.
+ */
+export async function deductCachedStock(lines: { productId: number; quantity: number }[], database: PosDatabase = db): Promise<void> {
+  await database.transaction('rw', database.products, async () => {
+    for (const { productId, quantity } of lines) {
+      const row = await database.products.get(productId);
+      if (row) await database.products.update(productId, { stock: Math.max(0, (row.stock ?? 0) - quantity) });
+    }
+  });
+}
+
+/** A product just fetched from the server (e.g. a barcode scan): keep its stock and price current on the device. */
+export async function refreshCachedProduct(p: PosProduct, database: PosDatabase = db): Promise<void> {
+  await database.products.put(toCached(p, Date.now()));
+}

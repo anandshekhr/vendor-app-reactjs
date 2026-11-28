@@ -86,7 +86,8 @@ export function createMockDb() {
   const iso = (offsetMin: number) => new Date(now - offsetMin * 60_000).toISOString();
 
   const categories: Category[] = [
-    { id: 1, name: 'Dairy', parent_category: null, category_type: 'product' },
+    // Dairy limits its units (Category.units); the others use every unit.
+    { id: 1, name: 'Dairy', parent_category: null, category_type: 'product', units: [{ id: 3, name: 'Litre', code: 'l' }, { id: 1, name: 'Piece', code: 'pc' }] },
     { id: 2, name: 'Bakery', parent_category: null, category_type: 'product' },
     { id: 3, name: 'Beverages', parent_category: null, category_type: 'product' },
     { id: 4, name: 'Snacks', parent_category: null, category_type: 'product' },
