@@ -1,14 +1,11 @@
-# ---- dependencies (shared by test and build) ----
+# ---- dependencies ----
+# Tests are NOT a stage here: they live in Dockerfile.test. Docker's classic builder (used on Jenkins) builds every
+# stage before the target, so a test stage in this file ran on every deploy even with RUN_TESTS unticked (1.0.28).
 FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY . .
-
-# ---- test: `docker build --target test .` (Jenkins runs this before deploying) ----
-FROM deps AS test
-ENV CI=true
-RUN npm run typecheck && npm test
 
 # ---- build ----
 FROM deps AS build
@@ -41,8 +38,8 @@ RUN test "$VITE_USE_MOCK_API" != "true" || (echo "Refusing to build a deployable
 RUN npm run build \
  && printf '{"version":"%s","api":"%s","commit":"%s","built":"%s"}\n' "$APP_VERSION" "$VITE_API_BASE_URL" "$GIT_COMMIT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/version.json
 
-# ---- serve ----
-FROM nginx:1.27-alpine
+# ---- serve: the deployed image ----
+FROM nginx:1.27-alpine AS serve
 ARG APP_VERSION=dev
 ARG GIT_COMMIT=unknown
 LABEL org.opencontainers.image.title="tnbs-vendor-portal" org.opencontainers.image.version="$APP_VERSION" org.opencontainers.image.revision="$GIT_COMMIT"

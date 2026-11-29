@@ -150,7 +150,8 @@ Jenkins with [`deploy/jenkins/Jenkinsfile.vendor-portal`](deploy/jenkins/Jenkins
 
 | Piece | What it does |
 |---|---|
-| [`Dockerfile`](Dockerfile) | `--target test`: typecheck + unit tests. Default target: static build served by nginx on 8080, with `/healthz` and `/version.json` (deployed version and API) |
+| [`Dockerfile`](Dockerfile) | Static build served by nginx on 8080, with `/healthz` and `/version.json` (deployed version and API). No tests inside: deploys never run them |
+| [`Dockerfile.test`](Dockerfile.test) | Typecheck + unit tests: `docker build -f Dockerfile.test .` (Jenkins' Test stage, only when RUN_TESTS is ticked) |
 | [`deploy/nginx.conf`](deploy/nginx.conf) | SPA fallback, caching, security headers, and 301s from the old tnbs-vendor-service URLs (`/vendors/login/`, `/vendors/dashboard/`, `/onboarding/store-setup/`, …) |
 | [`deploy/compose/vendor-portal-stack.yml`](deploy/compose/vendor-portal-stack.yml) | Staging: built against `https://staging-api.thenearbyshop.com`, container `vendor_portal`, alias `vendor-portal` on the shared `webnet` network, no published port |
 | [`deploy/compose/vendor-portal-stack.prod.yml`](deploy/compose/vendor-portal-stack.prod.yml) | Production: built against `https://api.thenearbyshop.com`, alias `vendor-portal-prod` |
