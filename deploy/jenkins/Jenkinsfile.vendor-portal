@@ -174,7 +174,7 @@ rollback = redeploy an earlier version that is still on this server, without bui
         stage('Test') {
             when { expression { params.RUN_TESTS && env.ROLLBACK != 'true' } }
             steps {
-                sh 'docker build --target test -t tnbs-vendor-portal:test-$BUILD_NUMBER .'
+                sh 'docker build -f Dockerfile.test -t tnbs-vendor-portal:test-$BUILD_NUMBER .'
             }
             post {
                 always { sh 'docker image rm -f tnbs-vendor-portal:test-$BUILD_NUMBER >/dev/null 2>&1 || true' }
