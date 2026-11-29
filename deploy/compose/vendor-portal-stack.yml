@@ -10,6 +10,8 @@ services:
   vendor-portal:
     build:
       context: ../..
+      # The nginx image (the last stage). Tests are Dockerfile.test, run by Jenkins when RUN_TESTS is ticked.
+      target: serve
       args:
         VITE_API_BASE_URL: https://staging-api.thenearbyshop.com
         APP_VERSION: ${APP_VERSION:-unknown}
