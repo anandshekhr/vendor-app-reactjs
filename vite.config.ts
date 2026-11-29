@@ -28,6 +28,10 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
+    // The Docker build on Jenkins runs these on a busy server: the app's integration tests take 1-5 s each there
+    // (the first one loads the app), so Vitest's default 5 s limit failed release 1.0.28 at 5.3 s.
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
     css: false,
   },
 });
