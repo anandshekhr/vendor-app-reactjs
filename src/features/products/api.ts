@@ -1,5 +1,6 @@
 import { api } from '@/services/api';
-import { normalizePage, type Paginated } from '@/services/api/pagination';
+import { fetchEveryPage, normalizePage, type Paginated } from '@/services/api/pagination';
+import type { ApiError } from '@/services/api/errors';
 import type { BarcodeType, Category, MasterCatalogItem, ProductDetail, ProductListItem, ScannedProduct, Unit } from '@/types/api';
 
 export interface ProductListParams {
@@ -59,15 +60,14 @@ export const productsApi = api.injectEndpoints({
       query: (data) => ({ url: '/api/v2/vendors/barcode/register/vendor-product/', method: 'POST', data }),
       invalidatesTags: (_r, _e, { product_id }) => [{ type: 'Product', id: product_id }],
     }),
+    // All pages: a first page alone left out categories past 100 and units past 10.
     getCategories: build.query<Category[], void>({
-      query: () => ({ url: '/api/v2/categories/', params: { all: 1, page_size: 100 } }),
-      transformResponse: (data: unknown) => normalizePage<Category>(data).results,
+      queryFn: (_arg, _api, _extra, baseQuery) => fetchEveryPage<Category, ApiError>(baseQuery, '/api/v2/categories/', { all: 1, page_size: 100 }),
       providesTags: ['Categories'],
       keepUnusedDataFor: 3600,
     }),
     getUnits: build.query<Unit[], void>({
-      query: () => '/api/v2/units/',
-      transformResponse: (data: unknown) => normalizePage<Unit>(data).results,
+      queryFn: (_arg, _api, _extra, baseQuery) => fetchEveryPage<Unit, ApiError>(baseQuery, '/api/v2/units/'),
       providesTags: ['Units'],
       keepUnusedDataFor: 3600,
     }),
