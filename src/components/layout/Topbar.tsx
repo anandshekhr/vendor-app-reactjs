@@ -8,6 +8,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useLogout } from '@/features/auth/useLogout';
 import { initials } from '@/utils/format';
 import { Badge } from '@/components/ui';
+import { ShopStatusToggle } from './ShopStatusToggle';
 
 function UserMenu() {
   const [open, setOpen] = useState(false);
@@ -85,6 +86,7 @@ export function Topbar() {
             </Link>
           ))}
       </div>
+      {business && <ShopStatusToggle />}
       <span className={`hidden items-center gap-1 text-xs font-medium sm:flex ${online ? 'text-emerald-600' : 'text-amber-600'}`} role="status">
         {online ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
         {online ? 'Online' : 'Offline'}

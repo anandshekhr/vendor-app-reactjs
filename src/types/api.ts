@@ -97,6 +97,8 @@ export interface ShopProfile {
   minimum_order: Decimal;
   free_delivery_threshold: Decimal;
   is_accepting_orders: boolean;
+  /** Billing closed the shop for overdue subscription dues; it can't be reopened until they're paid. */
+  paused_for_dues?: boolean;
   is_service_provider: boolean;
   /** product / service / hybrid (both). Follows the shop's categories. Missing on older servers. */
   business_type?: 'product' | 'service' | 'hybrid';

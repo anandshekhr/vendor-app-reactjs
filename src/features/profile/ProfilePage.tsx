@@ -206,8 +206,13 @@ export function ProfilePage() {
               </div>
               <div className="flex items-center justify-between rounded-md bg-ink/[0.03] p-3">
                 <span className="text-sm font-medium">Accepting orders</span>
-                <Switch checked={shop.data.is_accepting_orders} label="Accepting orders" onChange={toggleAccepting} disabled={isLoading} />
+                <Switch checked={shop.data.is_accepting_orders} label="Accepting orders" onChange={toggleAccepting} disabled={isLoading || Boolean(shop.data.paused_for_dues)} />
               </div>
+              {shop.data.paused_for_dues && (
+                <p className="text-xs text-red-700 dark:text-red-300">
+                  Paused because subscription dues are overdue. <Link to="/billing" className="font-medium underline">Pay them</Link> and your shop reopens by itself.
+                </p>
+              )}
               {m?.is_verified ? (
                 <Badge tone="success">
                   <ShieldCheck className="h-3 w-3" /> Verified by TheNearByShop
