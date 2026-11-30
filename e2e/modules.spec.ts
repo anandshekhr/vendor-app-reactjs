@@ -145,3 +145,48 @@ test('help: searchable answers for this shop, linked to the right screen', async
   await expect(page.getByText('Open Subscription & billing and press Pay from wallet.', { exact: false })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('products: bulk deactivate, activate and delete selected products', async ({ page }) => {
+  const errors = await login(page);
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: 'Products', exact: true }).click();
+  const row = (name: string) => page.getByRole('row').filter({ hasText: name });
+  await row('Amul Butter 100g').getByRole('checkbox').check();
+  await row('Brown Bread').getByRole('checkbox').check();
+  const toolbar = page.getByRole('toolbar', { name: 'Bulk actions' });
+  await expect(toolbar.getByText('2 selected')).toBeVisible();
+
+  await toolbar.getByRole('button', { name: 'Deactivate' }).click();
+  await expect(page.getByText('2 product(s) deactivated')).toBeVisible();
+  // The status column is hidden on phones, so check the row's text rather than visibility.
+  await expect(row('Amul Butter 100g')).toContainText('Inactive');
+  await expect(row('Brown Bread')).toContainText('Inactive');
+
+  await row('Amul Butter 100g').getByRole('checkbox').check();
+  await toolbar.getByRole('button', { name: 'Activate', exact: true }).click();
+  await expect(page.getByText('1 product(s) activated')).toBeVisible();
+  // On phones the notification sits over the dialog's buttons: close it first.
+  const dismiss = page.getByRole('button', { name: 'Dismiss notification' });
+  while ((await dismiss.count()) > 0) await dismiss.first().click({ timeout: 2000 }).catch(() => undefined);
+  await expect(row('Amul Butter 100g')).not.toContainText('Inactive');
+
+  await row('Brown Bread').getByRole('checkbox').check();
+  await toolbar.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('1 product(s) deleted')).toBeVisible();
+  await expect(row('Brown Bread')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('table pages fit the screen width (dialogs stay fully on screen on phones)', async ({ page }) => {
+  await login(page);
+  for (const path of ['/products', '/orders', '/inventory', '/customers', '/pos/sales']) {
+    await page.goto(path);
+    await expect(page.getByRole('table').first()).toBeVisible();
+    const { scroll, client } = await page.locator('html').evaluate((el) => {
+      const root = el as unknown as { scrollWidth: number; clientWidth: number };
+      return { scroll: root.scrollWidth, client: root.clientWidth };
+    });
+    expect(scroll, `${path} is wider than the screen`).toBeLessThanOrEqual(client);
+  }
+});
