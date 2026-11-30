@@ -207,15 +207,16 @@ on('GET', '/api/v2/vendors/product/:id', ({ db, params }) => {
   return p ? [200, db.v2Product(p)] : [404, { detail: 'Not found.' }];
 });
 on('GET', '/api/v2/vendors/products', ({ db, query }) => [200, paginate(db.products.map(db.v2Product), query)]);
-on('POST', '/api/v2/products/bulk-update/', ({ db, body }) => {
-  const ids = new Set(body.product_ids);
-  db.products.filter((p) => ids.has(p.id)).forEach((p) => Object.assign(p, body.updates));
-  return [200, { updated_count: ids.size }];
-});
-on('POST', '/api/v2/products/bulk-delete/', ({ db, body }) => {
-  const ids = new Set(body.product_ids);
-  db.products = db.products.filter((p) => !ids.has(p.id));
-  return [200, { deleted_count: ids.size }];
+// Like the server: only the shop's products are touched; delete is a soft delete (hidden from every list).
+on('POST', '/vendor/dashboard/api/products/bulk/', ({ db, body }) => {
+  const action = body?.action as 'activate' | 'deactivate' | 'delete';
+  const ids: number[] = Array.isArray(body?.product_ids) ? body.product_ids : [];
+  if (!['activate', 'deactivate', 'delete'].includes(action)) return [400, { action: ['"' + String(action) + '" is not a valid choice.'] }];
+  if (!ids.length) return [400, { product_ids: ['Ensure this field has at least 1 elements.'] }];
+  const found = new Set(db.products.filter((p) => ids.includes(p.id)).map((p) => p.id));
+  if (action === 'delete') db.products = db.products.filter((p) => !found.has(p.id));
+  else db.products.filter((p) => found.has(p.id)).forEach((p) => (p.is_active = action === 'activate'));
+  return [200, { action, count: found.size, not_found: ids.filter((i) => !found.has(i)) }];
 });
 on('GET', '/api/v2/vendors/barcode/scan/', ({ db, query }) => {
   const p = db.products.find((x) => x.barcode === query.get('barcode'));
