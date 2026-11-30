@@ -91,3 +91,8 @@ export async function deductCachedStock(lines: { productId: number; quantity: nu
 export async function refreshCachedProduct(p: PosProduct, database: PosDatabase = db): Promise<void> {
   await database.products.put(toCached(p, Date.now()));
 }
+
+/** Products switched off or deleted: take them off the device's POS catalogue so the till can't sell them. */
+export async function removeCachedProducts(ids: number[], database: PosDatabase = db): Promise<void> {
+  await database.products.bulkDelete(ids);
+}

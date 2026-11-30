@@ -9,6 +9,14 @@ export interface ProductListParams {
   page?: number;
 }
 
+export type BulkAction = 'activate' | 'deactivate' | 'delete';
+export interface BulkActionResult {
+  action: BulkAction;
+  count: number;
+  /** Ids that aren't this shop's products (or were already deleted): nothing was done to them. */
+  not_found: number[];
+}
+
 export interface BulkAddResult {
   created_count: number;
   skipped_count: number;
@@ -40,13 +48,15 @@ export const productsApi = api.injectEndpoints({
       query: (id) => ({ url: `/vendor/dashboard/api/products/${id}/`, method: 'DELETE' }),
       invalidatesTags: [{ type: 'Products', id: 'LIST' }, 'Stock', 'Dashboard'],
     }),
-    bulkUpdateProducts: build.mutation<{ updated_count: number }, { product_ids: number[]; updates: { is_active: boolean } }>({
-      query: (data) => ({ url: '/api/v2/products/bulk-update/', method: 'POST', data }),
-      invalidatesTags: [{ type: 'Products', id: 'LIST' }],
-    }),
-    bulkDeleteProducts: build.mutation<{ deleted_count: number }, { product_ids: number[] }>({
-      query: (data) => ({ url: '/api/v2/products/bulk-delete/', method: 'POST', data }),
-      invalidatesTags: [{ type: 'Products', id: 'LIST' }, 'Stock', 'Dashboard'],
+    /** Activate, deactivate or delete several products. Delete is a soft delete on the server (orders keep them). */
+    bulkProductAction: build.mutation<BulkActionResult, { product_ids: number[]; action: BulkAction }>({
+      query: (data) => ({ url: '/vendor/dashboard/api/products/bulk/', method: 'POST', data }),
+      invalidatesTags: (_r, _e, { product_ids }) => [
+        { type: 'Products', id: 'LIST' },
+        ...product_ids.map((id) => ({ type: 'Product' as const, id })),
+        'Stock',
+        'Dashboard',
+      ],
     }),
     /** v2 detail (adds barcode/final_price). Not shop-scoped server-side (S-3): only called after the scoped read succeeds. */
     getProductV2: build.query<ScannedProduct, number>({
@@ -98,8 +108,7 @@ export const {
   useCreateProductMutation,
   useUpdateProductMutation,
   useDeleteProductMutation,
-  useBulkUpdateProductsMutation,
-  useBulkDeleteProductsMutation,
+  useBulkProductActionMutation,
   useLazyScanBarcodeQuery,
   useRegisterBarcodeMutation,
   useGetCategoriesQuery,

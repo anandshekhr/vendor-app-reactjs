@@ -11,7 +11,8 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { useToast } from '@/hooks/useToast';
 import { formatCurrency, formatNumber } from '@/utils/format';
 import type { ProductListItem } from '@/types/api';
-import { useBulkDeleteProductsMutation, useBulkUpdateProductsMutation, useListProductsQuery, type ProductListParams } from './api';
+import { removeCachedProducts } from '@/features/offline-sync/catalogue';
+import { useBulkProductActionMutation, useListProductsQuery, type BulkAction, type ProductListParams } from './api';
 
 function sortRows(rows: ProductListItem[], sort: SortState): ProductListItem[] {
   if (!sort) return rows;
@@ -43,30 +44,26 @@ export function ProductsPage() {
   const [selected, setSelected] = useState<Set<string | number>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { data, isLoading, isFetching, error, refetch } = useListProductsQuery({ search: q, status, page });
-  const [bulkUpdate, bulkUpdateState] = useBulkUpdateProductsMutation();
-  const [bulkDelete, bulkDeleteState] = useBulkDeleteProductsMutation();
+  const [bulkAction, bulkState] = useBulkProductActionMutation();
   const ids = [...selected].map(Number);
+  const busy = (action: BulkAction) => bulkState.isLoading && bulkState.originalArgs?.action === action;
+  const DONE: Record<BulkAction, string> = { activate: 'activated', deactivate: 'deactivated', delete: 'deleted' };
 
-  const setActive = async (is_active: boolean) => {
+  const run = async (action: BulkAction) => {
     try {
-      const res = await bulkUpdate({ product_ids: ids, updates: { is_active } }).unwrap();
-      toast.success(`${res.updated_count} product(s) ${is_active ? 'activated' : 'deactivated'}`);
-      setSelected(new Set());
-    } catch (err) {
-      toast.error('Bulk update failed', err);
-    }
-  };
-
-  const remove = async () => {
-    try {
-      const res = await bulkDelete({ product_ids: ids }).unwrap();
-      toast.success(`${res.deleted_count} product(s) deleted`);
+      const res = await bulkAction({ product_ids: ids, action }).unwrap();
+      // The POS on this device must not keep selling products that are now off or deleted.
+      if (action !== 'activate') await removeCachedProducts(ids).catch(() => undefined);
+      const skipped = res.not_found.length ? `${res.not_found.length} could not be changed (no longer in your shop).` : undefined;
+      toast.success(`${res.count} product(s) ${DONE[action]}`, skipped);
       setSelected(new Set());
       setConfirmDelete(false);
     } catch (err) {
-      toast.error('Delete failed', err);
+      toast.error(action === 'delete' ? 'Delete failed' : 'Bulk update failed', err);
     }
   };
+  const setActive = (active: boolean) => run(active ? 'activate' : 'deactivate');
+  const remove = () => run('delete');
 
   return (
     <>
@@ -119,10 +116,10 @@ export function ProductsPage() {
           {selected.size > 0 && (
             <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Bulk actions">
               <span className="text-sm text-ink-muted">{selected.size} selected</span>
-              <Button size="sm" variant="outline" leftIcon={<Eye className="h-3.5 w-3.5" />} onClick={() => setActive(true)} loading={bulkUpdateState.isLoading}>
+              <Button size="sm" variant="outline" leftIcon={<Eye className="h-3.5 w-3.5" />} onClick={() => setActive(true)} loading={busy('activate')} disabled={bulkState.isLoading}>
                 Activate
               </Button>
-              <Button size="sm" variant="outline" leftIcon={<EyeOff className="h-3.5 w-3.5" />} onClick={() => setActive(false)} loading={bulkUpdateState.isLoading}>
+              <Button size="sm" variant="outline" leftIcon={<EyeOff className="h-3.5 w-3.5" />} onClick={() => setActive(false)} loading={busy('deactivate')} disabled={bulkState.isLoading}>
                 Deactivate
               </Button>
               <Button size="sm" variant="danger" leftIcon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setConfirmDelete(true)}>
@@ -234,10 +231,10 @@ export function ProductsPage() {
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
         onConfirm={remove}
-        loading={bulkDeleteState.isLoading}
+        loading={busy('delete')}
         tone="danger"
         title={`Delete ${selected.size} product(s)?`}
-        description="Deleted products are removed from your shop and the POS. Past orders keep their item snapshot."
+        description="They disappear from your shop, the app and the POS, and can't be sold. Past orders, invoices and reports still show them."
         confirmLabel="Delete"
       />
     </>

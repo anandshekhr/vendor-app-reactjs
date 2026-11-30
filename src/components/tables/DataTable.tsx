@@ -69,7 +69,9 @@ export function DataTable<T>({
   const alignClass = (a?: Column<T>['align']) => (a === 'right' ? 'text-right' : a === 'center' ? 'text-center' : 'text-left');
 
   return (
-    <div className={cn('overflow-x-auto', loading && 'opacity-60')}>
+    // relative: absolutely positioned bits inside (e.g. sr-only labels) stay in this scroll box instead of widening the page
+    // on phones -- which pushed bottom-sheet dialogs partly off screen.
+    <div className={cn('relative overflow-x-auto', loading && 'opacity-60')}>
       <table className="min-w-full text-sm">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>
