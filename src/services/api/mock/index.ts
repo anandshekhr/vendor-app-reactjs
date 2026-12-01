@@ -51,7 +51,7 @@ on('POST', '/api/v2/notifications/device/deactivate/', () => [200, { success: tr
 on('GET', '/api/v2/vendors/me/', ({ db }) => [200, db.me]);
 on('GET', '/vendor/dashboard/api/store/profile/', ({ db }) => {
   db.shopCategories(); // keeps business_type/categories on the profile in step
-  return [200, db.shop];
+  return [200, { ...db.shop, paused_for_dues: db.billingPaused() }];
 });
 on('GET', '/vendor/dashboard/api/store/categories/', ({ db }) => [200, db.shopCategories()]);
 const DOC_TYPES = [
@@ -126,8 +126,12 @@ on('GET', '/vendor/dashboard/api/customers/:key/', ({ db, params }) => {
 });
 on('PUT', '/vendor/dashboard/api/store/categories/', ({ db, body }) => db.setShopCategories(body?.category_ids));
 on('PATCH', '/vendor/dashboard/api/store/profile/', ({ db, body }) => {
+  // Like the server: a shop billing paused for overdue dues can't be reopened.
+  if (!(body instanceof FormData) && body?.is_accepting_orders === true && db.billingPaused()) {
+    return [400, { is_accepting_orders: ['Your shop is paused because subscription dues are overdue. Pay them under Subscription & billing and it reopens by itself.'] }];
+  }
   if (!(body instanceof FormData)) Object.assign(db.shop, body);
-  return [200, db.shop];
+  return [200, { ...db.shop, paused_for_dues: db.billingPaused() }];
 });
 on('GET', '/vendor/dashboard/api/store/hours/', ({ db }) => [200, db.hours]);
 on('PUT', '/vendor/dashboard/api/store/hours/', ({ db, body }) => {

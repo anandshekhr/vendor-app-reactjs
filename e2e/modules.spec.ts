@@ -190,3 +190,31 @@ test('table pages fit the screen width (dialogs stay fully on screen on phones)'
     expect(scroll, `${path} is wider than the screen`).toBeLessThanOrEqual(client);
   }
 });
+
+test('shop status: close from the top bar (asks first) and open again', async ({ page }) => {
+  const errors = await login(page);
+  const toggle = page.getByRole('button', { name: 'Shop is open. Close shop' });
+  await expect(toggle).toBeVisible();
+  await toggle.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Close your shop?')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close shop' }).click();
+  await expect(page.getByText('Your shop is closed')).toBeVisible();
+  await page.getByRole('button', { name: 'Shop is closed. Open shop' }).click();
+  await expect(page.getByText('Your shop is open')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Shop is open. Close shop' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('shop status: closed for overdue dues links to billing and cannot be reopened', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('tnbs.mock.billing', 'overdue'));
+  await login(page);
+  const closed = page.getByRole('link', { name: /Closed.*subscription dues are overdue/ });
+  await expect(closed).toBeVisible();
+  await expect(page.getByRole('button', { name: /Open shop/ })).toHaveCount(0);
+  await closed.click();
+  await expect(page.getByRole('heading', { name: 'Subscription & billing' })).toBeVisible();
+  await page.goto('/profile');
+  await expect(page.getByRole('switch', { name: 'Accepting orders' })).toBeDisabled();
+  await expect(page.getByText(/Paused because subscription dues are overdue/)).toBeVisible();
+});
