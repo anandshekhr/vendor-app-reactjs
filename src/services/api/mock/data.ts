@@ -366,7 +366,7 @@ export function createMockDb() {
     delivery_time_max: 45,
     minimum_order: '99.00',
     free_delivery_threshold: '499.00',
-    is_accepting_orders: true,
+    is_accepting_orders: !billingOverdue, // billing closed it for overdue dues
     is_service_provider: mockType !== 'product',
     business_type: mockType,
   };
@@ -585,6 +585,7 @@ export function createMockDb() {
         charges: billingCharges,
       };
     },
+    billingPaused: () => billingPausedAt !== null,
     settleBilling(): [number, unknown] {
       const unpaid = billingCharges.filter((c) => c.status === 'failed' || c.status === 'pending');
       if (!unpaid.length) return [400, { detail: 'Nothing is due.' }];
@@ -594,6 +595,7 @@ export function createMockDb() {
       unpaid.forEach((c) => Object.assign(c, { status: 'paid', status_display: 'Paid', paid_at: new Date().toISOString(), last_error: '' }));
       const reopened = billingPausedAt !== null;
       billingPausedAt = null;
+      if (reopened) db.shop.is_accepting_orders = true;
       return [200, { ...db.billing(), paid_count: unpaid.length, paid_amount: due.toFixed(2), shop_reopened: reopened }];
     },
     /** Mirrors vendor_dashboard/api/customers.py: one row per customer (by phone in the mock). */
