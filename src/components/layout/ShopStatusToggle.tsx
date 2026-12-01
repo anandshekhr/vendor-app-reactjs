@@ -5,11 +5,9 @@ import { useToast } from '@/hooks/useToast';
 import { useGetShopProfileQuery, useUpdateShopProfileMutation } from '@/features/profile/api';
 import { cn } from '@/utils/cn';
 
-const pill = 'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset transition-colors';
-
 /**
- * Always-visible Open / Closed switch for the shop (top bar). Closing asks first; reopening is one tap. A shop that
- * billing paused for overdue dues links to the billing page instead: it reopens once they're paid.
+ * Always-visible round Open / Closed toggle for the shop (top bar). Closing asks first; reopening is one tap. While
+ * billing has the shop paused for overdue dues the toggle is locked and a link goes to billing: it reopens once paid.
  */
 export function ShopStatusToggle() {
   const toast = useToast();
@@ -28,36 +26,45 @@ export function ShopStatusToggle() {
     }
   };
 
-  if (shop.paused_for_dues) {
-    return (
-      <Link to="/billing" className={cn(pill, 'bg-red-50 text-red-700 ring-red-200 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-200')} title="Closed because subscription dues are overdue. Pay them to reopen.">
-        <span className="h-2 w-2 rounded-full bg-red-500" aria-hidden />
-        Closed<span className="hidden sm:inline">&nbsp;· dues overdue</span>
-        <span className="sr-only"> because subscription dues are overdue. Open billing to pay them.</span>
-      </Link>
-    );
-  }
-
-  const open = shop.is_accepting_orders;
+  const pausedForDues = Boolean(shop.paused_for_dues);
+  const open = shop.is_accepting_orders && !pausedForDues;
   return (
     <>
-      <button
-        type="button"
-        onClick={() => (open ? setConfirmClose(true) : void set(true))}
-        disabled={isLoading}
-        aria-label={open ? 'Shop is open. Close shop' : 'Shop is closed. Open shop'}
-        title={open ? 'Accepting orders — tap to close' : 'Not accepting orders — tap to open'}
-        className={cn(
-          pill,
-          open
-            ? 'bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-900/20 dark:text-emerald-200'
-            : 'bg-ink/5 text-ink-muted ring-line hover:bg-ink/10',
-          isLoading && 'opacity-60',
+      <div className="flex shrink-0 items-center gap-2">
+        <span className={cn('text-xs font-semibold', open ? 'text-emerald-700 dark:text-emerald-300' : 'text-ink-muted')} aria-hidden>
+          {open ? 'Open' : 'Closed'}
+        </span>
+        {/* Round toggle: green and to the right when the shop is open. */}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={open}
+          aria-label="Shop open"
+          aria-describedby={pausedForDues ? 'shop-paused-for-dues' : undefined}
+          disabled={isLoading || pausedForDues}
+          onClick={() => (open ? setConfirmClose(true) : void set(true))}
+          title={pausedForDues ? 'Closed: subscription dues are overdue' : open ? 'Open — tap to close the shop' : 'Closed — tap to open the shop'}
+          className={cn(
+            'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 shadow-inner transition-colors focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed',
+            open ? 'bg-emerald-500' : pausedForDues ? 'bg-red-200 dark:bg-red-900/40' : 'bg-ink/25',
+            isLoading && 'opacity-60',
+          )}
+        >
+          <span
+            className={cn(
+              'inline-block h-6 w-6 rounded-full bg-white shadow-md ring-1 ring-black/5 transition-transform duration-200',
+              open ? 'translate-x-5' : 'translate-x-0',
+            )}
+            aria-hidden
+          />
+        </button>
+        {pausedForDues && (
+          <Link id="shop-paused-for-dues" to="/billing" className="text-xs font-semibold text-red-700 underline-offset-2 hover:underline dark:text-red-300">
+            <span className="sm:hidden">Pay dues</span>
+            <span className="hidden sm:inline">Closed · pay dues to reopen</span>
+          </Link>
         )}
-      >
-        <span className={cn('h-2 w-2 rounded-full', open ? 'bg-emerald-500' : 'bg-ink-subtle')} aria-hidden />
-        {open ? 'Open' : 'Closed'}
-      </button>
+      </div>
       <ConfirmDialog
         open={confirmClose}
         onClose={() => setConfirmClose(false)}
