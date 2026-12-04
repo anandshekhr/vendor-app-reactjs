@@ -16,14 +16,14 @@ test('vendor can ask for the photo background to be removed', async ({ page }) =
   await expect(page.getByText('Choose a new photo to use this.')).toBeVisible();
   await expect(page.getByText('Photos are saved as WebP under 250 KB.')).toBeVisible();
 
-  await page.locator('input[type=file]').setInputFiles({ name: 'kettle.png', mimeType: 'image/png', buffer: PNG });
+  await page.getByLabel('Product photo').setInputFiles({ name: 'kettle.png', mimeType: 'image/png', buffer: PNG });
   await expect(removeBg).toBeEnabled();
   await expect(page.getByText(/plain white background/)).toBeVisible();
   await removeBg.check();
   await expect(removeBg).toBeChecked();
 
   // Photos up to 15 MB are accepted now (the server shrinks them).
-  await page.locator('input[type=file]').setInputFiles({
+  await page.getByLabel('Product photo').setInputFiles({
     name: 'huge.jpg', mimeType: 'image/jpeg', buffer: Buffer.alloc(16 * 1024 * 1024),
   });
   await expect(page.getByText('Image is larger than 15 MB')).toBeVisible();

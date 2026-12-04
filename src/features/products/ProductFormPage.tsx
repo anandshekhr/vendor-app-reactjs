@@ -6,7 +6,6 @@ import { Boxes, ImagePlus, Trash2 } from 'lucide-react';
 import { Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Field, Input, Select, Skeleton, Textarea } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ErrorState } from '@/components/feedback/ErrorState';
-import { BackendGap } from '@/components/feedback/BackendGap';
 import { useToast } from '@/hooks/useToast';
 import { isApiError } from '@/services/api/errors';
 import { formatCurrency, formatNumber } from '@/utils/format';
@@ -18,11 +17,12 @@ import {
   useGetProductQuery,
   useGetProductV2Query,
   useGetUnitsQuery,
+  useGetBrandsQuery,
   useRegisterBarcodeMutation,
   useUpdateProductMutation,
 } from './api';
 import { unitFitsCategory, unitsForCategory } from './units';
-import { BARCODE_TYPES, emptyProduct, MAX_IMAGE_BYTES, productSchema, toFormData, toProductPayload, type ProductFormValues } from './productSchema';
+import { BARCODE_TYPES, PRODUCT_TYPES, emptyProduct, MAX_IMAGE_BYTES, productSchema, toFormData, toProductPayload, type ProductFormValues } from './productSchema';
 
 function fromProduct(p: ProductDetail, barcode: string | null, barcodeType: string | null): ProductFormValues {
   return {
@@ -41,8 +41,33 @@ function fromProduct(p: ProductDetail, barcode: string | null, barcodeType: stri
     discount_end: p.discount_end ?? '',
     barcode: barcode ?? '',
     barcode_type: (BARCODE_TYPES as readonly string[]).includes(barcodeType ?? '') ? (barcodeType as BarcodeType) : 'EAN13',
+    product_type: p.product_type ?? 'PRODUCT',
+    short_description: p.short_description ?? '',
+    brand_name: p.brand_name ?? '',
+    manufacturer_name: p.manufacturer_name ?? '',
+    marketed_by: p.marketed_by ?? '',
+    country_of_origin: p.country_of_origin ?? '',
+    fssai_license_no: p.fssai_license_no ?? '',
+    expiry_date: p.expiry_date ?? '',
+    pack_count: String(p.pack_count ?? 1),
+    net_quantity: str(p.net_quantity),
+    net_unit: p.net_unit ? String(p.net_unit) : '',
+    tax_percentage: str(p.tax_percentage),
+    weight: str(p.weight),
+    length: str(p.length),
+    width: str(p.width),
+    height: str(p.height),
+    service_duration_minutes: str(p.service_duration_minutes),
+    service_location_required: Boolean(p.service_location_required),
+    is_returnable: Boolean(p.is_returnable),
+    is_refundable: Boolean(p.is_refundable),
+    seo_title: p.seo_title ?? '',
+    seo_description: p.seo_description ?? '',
+    seo_keywords: p.seo_keywords ?? '',
   };
 }
+
+const str = (v: string | number | null | undefined) => (v === null || v === undefined ? '' : String(Number(v)));
 
 export function ProductFormPage() {
   const { id } = useParams();
@@ -53,6 +78,7 @@ export function ProductFormPage() {
   const toast = useToast();
   const categories = useGetCategoriesQuery();
   const units = useGetUnitsQuery();
+  const brands = useGetBrandsQuery();
   const product = useGetProductQuery(productId, { skip: !isEdit });
   const productV2 = useGetProductV2Query(productId, { skip: !isEdit || !product.data });
   const [create, createState] = useCreateProductMutation();
@@ -60,6 +86,7 @@ export function ProductFormPage() {
   const [remove, removeState] = useDeleteProductMutation();
   const [registerBarcode] = useRegisterBarcodeMutation();
   const [image, setImage] = useState<File | null>(null);
+  const [seoImage, setSeoImage] = useState<File | null>(null);
   const [removeBackground, setRemoveBackground] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -78,8 +105,13 @@ export function ProductFormPage() {
   useEffect(() => () => {
     if (imagePreview) URL.revokeObjectURL(imagePreview);
   }, [imagePreview]);
+  const seoPreview = useMemo(() => (seoImage ? URL.createObjectURL(seoImage) : null), [seoImage]);
+  useEffect(() => () => {
+    if (seoPreview) URL.revokeObjectURL(seoPreview);
+  }, [seoPreview]);
 
   const discountType = watch('discount_type');
+  const productType = watch('product_type');
   const categoryId = watch('category');
   const unitId = watch('unit');
   // Units follow the category (its own, else its parent's); every unit when the category sets none.
@@ -91,7 +123,7 @@ export function ProductFormPage() {
 
   const onSubmit = handleSubmit(async (values) => {
     const payload = toProductPayload(values, !isEdit);
-    const body = image ? toFormData(payload, image, { removeBackground }) : payload;
+    const body = image || seoImage ? toFormData(payload, image, { removeBackground, seoImage }) : payload;
     try {
       const saved = isEdit ? await update({ id: productId, data: body }).unwrap() : await create(body).unwrap();
       const barcode = values.barcode?.trim() ?? '';
@@ -155,10 +187,19 @@ export function ProductFormPage() {
       <form onSubmit={onSubmit} noValidate className="grid gap-5 xl:grid-cols-3">
         <div className="space-y-5 xl:col-span-2">
           <Card>
-            <CardHeader title="Basic details" />
+            <CardHeader title="Basic information" />
             <CardBody className="grid gap-4 sm:grid-cols-2">
               <Field label="Product name" error={errors.name?.message} required className="sm:col-span-2">
                 <Input {...register('name')} />
+              </Field>
+              <Field label="Product type" error={errors.product_type?.message} required>
+                <Select {...register('product_type')}>
+                  {PRODUCT_TYPES.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </Select>
               </Field>
               <Field label="Category" error={errors.category?.message}>
                 <Select
@@ -192,14 +233,68 @@ export function ProductFormPage() {
                   ))}
                 </Select>
               </Field>
-              <Field label="Description" error={errors.description?.message} className="sm:col-span-2">
-                <Textarea rows={4} {...register('description')} />
+              <Field label="Short description" error={errors.short_description?.message} className="sm:col-span-2" hint="One line shown in lists, up to 500 characters.">
+                <Input maxLength={500} {...register('short_description')} />
+              </Field>
+              <Field label="Full description" error={errors.description?.message} className="sm:col-span-2">
+                <Textarea rows={5} {...register('description')} />
               </Field>
             </CardBody>
           </Card>
 
           <Card>
-            <CardHeader title="Pricing" description="Prices are validated and stored by the server; the POS uses the server's final price." />
+            <CardHeader title="Brand & origin" />
+            <CardBody className="grid gap-4 sm:grid-cols-2">
+              <Field label="Brand" error={errors.brand_name?.message} hint="Pick a suggested brand or type your own.">
+                <Input list="brand-suggestions" autoComplete="off" {...register('brand_name')} />
+              </Field>
+              <datalist id="brand-suggestions">
+                {(brands.data ?? []).map((b) => (
+                  <option key={b.id} value={b.name} />
+                ))}
+              </datalist>
+              <Field label="Manufacturer" error={errors.manufacturer_name?.message}>
+                <Input {...register('manufacturer_name')} />
+              </Field>
+              <Field label="Marketed by" error={errors.marketed_by?.message}>
+                <Input {...register('marketed_by')} />
+              </Field>
+              <Field label="Country of origin" error={errors.country_of_origin?.message}>
+                <Input {...register('country_of_origin')} />
+              </Field>
+              <Field label="FSSAI licence no." error={errors.fssai_license_no?.message}>
+                <Input {...register('fssai_license_no')} />
+              </Field>
+              <Field label="Expiry date" error={errors.expiry_date?.message}>
+                <Input type="date" {...register('expiry_date')} />
+              </Field>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title="Pack size" description="For packs: e.g. a pack of 5 × 100 g." />
+            <CardBody className="grid gap-4 sm:grid-cols-3">
+              <Field label="Items in pack" error={errors.pack_count?.message} hint="Pack of 5 → 5">
+                <Input inputMode="numeric" {...register('pack_count')} />
+              </Field>
+              <Field label="Size of one item" error={errors.net_quantity?.message} hint="e.g. 100">
+                <Input inputMode="decimal" {...register('net_quantity')} />
+              </Field>
+              <Field label="Unit" error={errors.net_unit?.message} hint="g, ml, pcs, dozen…">
+                <Select {...register('net_unit')} disabled={units.isLoading}>
+                  <option value="">Not specified</option>
+                  {(units.data ?? []).map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} ({u.code})
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title="Pricing & tax" description="For one pack. Prices are validated and stored by the server; the POS uses the server's final price." />
             <CardBody className="grid gap-4 sm:grid-cols-2">
               <Field label="Selling price (₹)" error={errors.price?.message} required>
                 <Input inputMode="decimal" {...register('price')} />
@@ -207,6 +302,10 @@ export function ProductFormPage() {
               <Field label="MRP (₹)" error={errors.mrp?.message} required>
                 <Input inputMode="decimal" {...register('mrp')} />
               </Field>
+              <Field label="GST %" error={errors.tax_percentage?.message}>
+                <Input inputMode="decimal" {...register('tax_percentage')} />
+              </Field>
+              <span className="hidden sm:block" />
               <Field label="Discount type" error={errors.discount_type?.message}>
                 <Select {...register('discount_type')}>
                   <option value="">No discount</option>
@@ -228,9 +327,6 @@ export function ProductFormPage() {
                   Current final price (server): <span className="font-semibold text-ink">{formatCurrency(productV2.data.final_price)}</span>
                 </p>
               )}
-              <BackendGap gap="G-7" title="Per-product tax rate is not supported" className="sm:col-span-2">
-                The product model has no tax field; tax is not collected here.
-              </BackendGap>
             </CardBody>
           </Card>
 
@@ -269,14 +365,60 @@ export function ProductFormPage() {
                   ))}
                 </Select>
               </Field>
-              <BackendGap gap="G-7" title="Variants, weight/dimensions, batch and expiry are not supported yet" className="sm:col-span-2" />
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader title="Identification & dimensions" />
+            <CardBody className="grid gap-4 sm:grid-cols-4">
+              <Field label="Shipping weight (kg)" error={errors.weight?.message} hint="Packed weight, used for delivery">
+                <Input inputMode="decimal" {...register('weight')} />
+              </Field>
+              <Field label="Length" error={errors.length?.message}>
+                <Input inputMode="decimal" {...register('length')} />
+              </Field>
+              <Field label="Width" error={errors.width?.message}>
+                <Input inputMode="decimal" {...register('width')} />
+              </Field>
+              <Field label="Height" error={errors.height?.message}>
+                <Input inputMode="decimal" {...register('height')} />
+              </Field>
+            </CardBody>
+          </Card>
+
+          {productType === 'SERVICE' && (
+            <Card>
+              <CardHeader title="Service details" />
+              <CardBody className="grid gap-4 sm:grid-cols-2">
+                <Field label="Estimated duration (minutes)" error={errors.service_duration_minutes?.message}>
+                  <Input inputMode="numeric" {...register('service_duration_minutes')} />
+                </Field>
+                <label className="flex items-center gap-2 pt-6 text-sm">
+                  <Checkbox {...register('service_location_required')} /> Customer location required
+                </label>
+              </CardBody>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader title="SEO" description="How the product appears in search results and when shared." />
+            <CardBody className="grid gap-4 sm:grid-cols-2">
+              <Field label="SEO title" error={errors.seo_title?.message} className="sm:col-span-2">
+                <Input {...register('seo_title')} />
+              </Field>
+              <Field label="SEO description" error={errors.seo_description?.message} className="sm:col-span-2">
+                <Textarea rows={2} {...register('seo_description')} />
+              </Field>
+              <Field label="SEO keywords / tags" error={errors.seo_keywords?.message} hint="Comma separated" className="sm:col-span-2">
+                <Input {...register('seo_keywords')} />
+              </Field>
             </CardBody>
           </Card>
         </div>
 
         <div className="space-y-5">
           <Card>
-            <CardHeader title="Image" />
+            <CardHeader title="Images" />
             <CardBody>
               <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-line p-4 text-center hover:border-brand-300">
                 {imagePreview || product.data?.image ? (
@@ -287,6 +429,7 @@ export function ProductFormPage() {
                 <span className="text-sm text-ink-muted">{image ? image.name : 'Choose an image (JPG/PNG/WebP, max 15 MB)'}</span>
                 <input
                   type="file"
+                  aria-label="Product photo"
                   accept="image/jpeg,image/png,image/webp"
                   className="sr-only"
                   onChange={(e) => {
@@ -316,13 +459,40 @@ export function ProductFormPage() {
                 </span>
               </label>
               <p className="mt-2 text-xs text-ink-subtle">Photos are saved as WebP under 250 KB.</p>
+              <div className="mt-4 border-t border-line pt-3">
+                <p className="text-sm font-medium">SEO / social image</p>
+                <p className="mb-2 text-xs text-ink-muted">Shown when the product is shared. Optional.</p>
+                {(seoImage || product.data?.seo_image) && (
+                  <img src={seoPreview ?? product.data!.seo_image!} alt="SEO" className="mb-2 max-h-24 rounded object-contain" />
+                )}
+                <input
+                  type="file"
+                  aria-label="SEO / social image"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="block w-full text-xs file:mr-2 file:rounded-md file:border file:border-line file:bg-surface file:px-2 file:py-1"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f && f.size > MAX_IMAGE_BYTES) {
+                      toast.error('Image is larger than 15 MB');
+                      return;
+                    }
+                    setSeoImage(f ?? null);
+                  }}
+                />
+              </div>
             </CardBody>
           </Card>
           <Card>
-            <CardHeader title="Availability" />
-            <CardBody>
+            <CardHeader title="Status" />
+            <CardBody className="space-y-2">
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox {...register('is_active')} /> Active — visible to customers and in the POS
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox {...register('is_returnable')} /> Returnable
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox {...register('is_refundable')} /> Refundable
               </label>
             </CardBody>
           </Card>

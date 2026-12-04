@@ -76,6 +76,11 @@ export const productsApi = api.injectEndpoints({
       providesTags: ['Categories'],
       keepUnusedDataFor: 3600,
     }),
+    /** The admin's brands, suggested while typing a product's brand (any other name is kept as typed). */
+    getBrands: build.query<{ id: number; name: string }[], void>({
+      query: () => '/vendor/dashboard/api/brands/',
+      keepUnusedDataFor: 3600,
+    }),
     getUnits: build.query<Unit[], void>({
       queryFn: (_arg, _api, _extra, baseQuery) => fetchEveryPage<Unit, ApiError>(baseQuery, '/api/v2/units/'),
       providesTags: ['Units'],
@@ -113,6 +118,7 @@ export const {
   useRegisterBarcodeMutation,
   useGetCategoriesQuery,
   useGetUnitsQuery,
+  useGetBrandsQuery,
   useListMasterCatalogQuery,
   useBulkAddFromMasterMutation,
 } = productsApi;

@@ -219,3 +219,43 @@ test('shop status: closed for overdue dues links to billing and cannot be reopen
   await expect(page.getByRole('switch', { name: 'Accepting orders' })).toBeDisabled();
   await expect(page.getByText(/Paused because subscription dues are overdue/)).toBeVisible();
 });
+
+test('product form: the same details as the admin form, saved and shown again', async ({ page }) => {
+  const errors = await login(page);
+  await page.goto('/products/new');
+  await expect(page.getByRole('heading', { name: 'Service details' })).toHaveCount(0);
+  await page.getByLabel('Product type').selectOption('SERVICE');
+  await expect(page.getByRole('heading', { name: 'Service details' })).toBeVisible();
+  await page.getByLabel('Product type').selectOption('PRODUCT');
+
+  await page.getByLabel('Product name').fill('Masala Chips Family Pack');
+  await page.getByLabel('Short description').fill('Crunchy and spicy');
+  await page.getByLabel('Brand').fill('Amul');
+  await page.getByLabel('Manufacturer').fill('Amul Dairy');
+  await page.getByLabel('Country of origin').fill('India');
+  await page.getByLabel('FSSAI licence no.').fill('10012345000123');
+  await page.getByLabel('Expiry date').fill('2027-06-30');
+  await page.getByLabel('Items in pack').fill('5');
+  await page.getByLabel('Size of one item').fill('100');
+  await page.getByLabel('Selling price (₹)').fill('90');
+  await page.getByLabel('MRP (₹)').fill('100');
+  await page.getByLabel('GST %').fill('120');
+  await page.getByLabel('Shipping weight (kg)').fill('0.55');
+  await page.getByLabel('SEO title').fill('Masala chips 5 x 100 g');
+  await page.getByLabel('Returnable').check();
+  await page.getByRole('button', { name: 'Create product' }).click();
+  await expect(page.getByText('GST cannot be more than 100%')).toBeVisible();
+  await page.getByLabel('GST %').fill('12');
+  await page.getByRole('button', { name: 'Create product' }).click();
+  await expect(page.getByText('Product created')).toBeVisible();
+
+  await page.getByRole('row').filter({ hasText: 'Masala Chips Family Pack' }).first().click();
+  await expect(page.getByLabel('Brand')).toHaveValue('Amul');
+  await expect(page.getByLabel('Short description')).toHaveValue('Crunchy and spicy');
+  await expect(page.getByLabel('FSSAI licence no.')).toHaveValue('10012345000123');
+  await expect(page.getByLabel('Items in pack')).toHaveValue('5');
+  await expect(page.getByLabel('GST %')).toHaveValue('12');
+  await expect(page.getByLabel('SEO title')).toHaveValue('Masala chips 5 x 100 g');
+  await expect(page.getByLabel('Returnable')).toBeChecked();
+  expect(errors).toEqual([]);
+});
