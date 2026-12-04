@@ -387,6 +387,32 @@ export interface ProductDetail {
   sku: string;
   created_at: ISODateTime;
   updated_at: ISODateTime;
+  // Same details as the admin's master-catalogue product (copied when added from the master catalogue).
+  short_description?: string | null;
+  tax_percentage?: Decimal | null;
+  brand?: number | null;
+  brand_name?: string | null;
+  manufacturer_name?: string | null;
+  marketed_by?: string | null;
+  country_of_origin?: string | null;
+  fssai_license_no?: string | null;
+  expiry_date?: string | null;
+  pack_count?: number;
+  net_quantity?: Decimal | null;
+  net_unit?: number | null;
+  weight?: Decimal | null;
+  length?: Decimal | null;
+  width?: Decimal | null;
+  height?: Decimal | null;
+  service_duration_minutes?: number | null;
+  service_location_required?: boolean;
+  is_returnable?: boolean;
+  is_refundable?: boolean;
+  seo_title?: string | null;
+  seo_description?: string | null;
+  seo_keywords?: string | null;
+  seo_image?: string | null;
+  master_product?: number | null;
 }
 
 /** v2 ProductSerializer (barcode scan endpoint). */

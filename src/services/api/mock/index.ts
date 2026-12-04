@@ -192,6 +192,7 @@ on('GET', '/vendor/dashboard/api/products/', ({ db, query }) => {
   return [200, paginate(rows, query)];
 });
 on('POST', '/vendor/dashboard/api/products/', ({ db, body }) => [201, db.createProduct(body)]);
+on('GET', '/vendor/dashboard/api/brands/', () => [200, [{ id: 1, name: 'Amul' }, { id: 2, name: 'Britannia' }, { id: 3, name: 'Mother Dairy' }]]);
 on('GET', '/vendor/dashboard/api/products/:id/', ({ db, params }) => {
   const p = db.products.find((x) => x.id === Number(params.id));
   return p ? [200, p] : [404, { detail: 'Not found.' }];

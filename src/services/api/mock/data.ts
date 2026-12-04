@@ -63,6 +63,13 @@ function finalPrice(p: Product): number {
   return Math.max(0, v);
 }
 
+const PRODUCT_DETAIL_KEYS = [
+  'short_description', 'tax_percentage', 'brand_name', 'manufacturer_name', 'marketed_by', 'country_of_origin',
+  'fssai_license_no', 'expiry_date', 'pack_count', 'net_quantity', 'net_unit', 'weight', 'length', 'width', 'height',
+  'service_duration_minutes', 'service_location_required', 'is_returnable', 'is_refundable', 'seo_title',
+  'seo_description', 'seo_keywords',
+] as const;
+
 export function createMockDb() {
   /** 'product' (default), 'service' or 'hybrid' -- set localStorage 'tnbs.mock.type' and reload. */
   const mockType = (() => {
@@ -757,6 +764,9 @@ export function createMockDb() {
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
+      // The admin-form details (brand, pack size, GST, dimensions, SEO, ...), as sent.
+      for (const k of PRODUCT_DETAIL_KEYS) if (data[k] !== undefined) (p as unknown as Record<string, unknown>)[k] = data[k];
+      if (data.product_type) p.product_type = data.product_type;
       products.unshift(p);
       return p;
     },
