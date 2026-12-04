@@ -55,7 +55,7 @@ test('POS: scan by barcode entry and check out with cash', async ({ page }) => {
   await expect(page.getByLabel('Quantity of Amul Taaza Milk 500ml').first()).toHaveValue('2');
   await page.getByRole('button', { name: /Charge/ }).first().click();
   await expect(page.getByRole('heading', { name: /Sale #\d+ completed/ })).toBeVisible();
-  await expect(page.getByText('PAID')).toBeVisible();
+  await expect(page.getByText('Cash · PAID')).toBeVisible(); // the receipt (not the cart's "Not paid yet" option)
   // The till shows the stock left straight after the sale.
   await page.keyboard.press('Escape');
   await expect(milkTile).toContainText('38 left');
