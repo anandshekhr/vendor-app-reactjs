@@ -12,7 +12,8 @@ import { isApiError } from '@/services/api/errors';
 import { formatDateTime, formatRelative } from '@/utils/format';
 import type { ShopQrCode } from '@/types/api';
 import { useCreateShopQrMutation, useGetShopQrQuery } from './api';
-import { QrSticker } from './QrSticker';
+import { QrCard } from './QrCard';
+import { useQrDesign } from './qrDesign';
 
 function downloadDataUri(uri: string, filename: string) {
   const a = document.createElement('a');
@@ -25,6 +26,7 @@ function downloadDataUri(uri: string, filename: string) {
 
 export function QrPage() {
   const toast = useToast();
+  const [design] = useQrDesign();
   const business = useAppSelector((s) => s.auth.business);
   const { data, isLoading, error, refetch } = useGetShopQrQuery();
   const [create, createState] = useCreateShopQrMutation();
@@ -112,8 +114,9 @@ export function QrPage() {
                 actions={<Badge tone={c.scan_count ? 'success' : 'neutral'}>{c.scan_count} scan{c.scan_count === 1 ? '' : 's'}</Badge>}
               />
               <CardBody className="space-y-4">
-                <div className="flex justify-center rounded-lg bg-ink/[0.03] p-4">
-                  <QrSticker shopName={shopName} qrSvg={c.qr_svg} code={c.code} tableNumber={c.table_number} size="small" />
+                <div className="flex justify-center overflow-hidden rounded-lg bg-ink/[0.03] p-3">
+                  {/* The printed card is 4 × 2 in; shown a little smaller here. */}
+                  <QrCard shopName={shopName} qrSvg={c.qr_svg} code={c.code} tableNumber={c.table_number} design={design} style={{ zoom: 0.8 }} />
                 </div>
                 <dl className="space-y-1 text-xs text-ink-muted">
                   <div className="flex justify-between gap-2">

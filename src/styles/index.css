@@ -42,6 +42,11 @@
 }
 
 @media print {
+  /* The app's grey canvas would otherwise print around what's printed. */
+  html,
+  body {
+    background: #fff !important;
+  }
   body * {
     visibility: hidden;
   }

@@ -157,9 +157,18 @@ test('shop QR: create and open the print layout', async ({ page }) => {
   await page.goto('/profile/qr');
   await page.getByRole('button', { name: 'Create my shop QR code' }).click();
   await page.getByRole('link', { name: 'Print', exact: true }).click();
-  await expect(page.getByRole('radio', { name: /A4 poster/ })).toBeVisible();
-  await page.getByRole('radio', { name: /4 cards/ }).click();
-  await expect(page.getByAltText(/QR code .* for Sharma General Store/)).toBeVisible();
+  // Three example designs, all saying it's not a payment QR.
+  for (const name of ['Classic', 'Notice', 'Minimal']) await expect(page.getByRole('radio', { name })).toBeVisible();
+  await page.getByRole('radio', { name: 'Notice' }).click();
+  await expect(page.getByRole('radio', { name: 'Notice' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('radio', { name: /A4 · 10 cards/ }).click();
+  const printed = page.locator('[data-print-page] [data-design="notice"]');
+  await expect(printed.first()).toBeVisible();
+  await expect(printed.first()).toContainText('Not a payment QR');
+  // The card is 4 in × 2 in (96 CSS px per inch).
+  const box = await printed.first().boundingBox();
+  expect(Math.round(box!.width)).toBe(384);
+  expect(Math.round(box!.height)).toBe(192);
 });
 
 test('self-registration: apply, pick 5 starter products, then check status', async ({ page }) => {
