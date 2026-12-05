@@ -439,7 +439,10 @@ export const HELP_TOPICS: HelpTopic[] = [
       {
         id: 'shop-qr',
         q: 'How do customers find my shop in the app?',
-        a: ['Print your Shop QR code and put it on your counter or door. Customers scan it to open your shop in the TheNearByShop app and order.'],
+        a: [
+          'Print your Shop QR code card (4 × 2 inch) and put it on your counter, door or tables. Customers scan it with their phone camera to open your shop in TheNearByShop and order.',
+          'It is not a payment QR: the card says so, because customers sometimes try to scan it with a UPI app. Choose the Notice design if that happens often at your shop.',
+        ],
         links: [{ label: 'Shop QR code', to: '/profile/qr' }],
       },
     ],
