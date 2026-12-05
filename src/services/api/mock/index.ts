@@ -315,7 +315,8 @@ on('POST', '/api/v2/shops/providers/:id/availability/', ({ db, params, body }) =
 
 // ─── Wallet ───
 on('GET', '/vendor/dashboard/api/wallet/', ({ db }) => [200, { wallet: { id: 1, balance: db.balance.toFixed(2) }, pending_payout: db.pendingWithdrawals().toFixed(2), transactions: db.transactions }]);
-on('GET', '/api/v2/vendors/wallet/balance/', ({ db }) => [200, { balance: db.balance.toFixed(2), available_balance: Math.max(0, db.balance - db.pendingWithdrawals()).toFixed(2), pending_withdrawals: db.pendingWithdrawals().toFixed(2) }]);
+// Like the server: ₹350 always stays in the wallet and can't be withdrawn.
+on('GET', '/api/v2/vendors/wallet/balance/', ({ db }) => [200, { balance: db.balance.toFixed(2), available_balance: db.withdrawable().toFixed(2), pending_withdrawals: db.pendingWithdrawals().toFixed(2), minimum_balance: '350.00' }]);
 on('GET', '/api/v2/wallet/transactions/', ({ db, query }) => [200, paginate(db.transactions, query)]);
 on('GET', '/api/v2/vendors/bank-accounts/', ({ db }) => [200, db.bankAccounts]);
 on('POST', '/vendor/dashboard/api/bank-accounts/', ({ db, body }) => [201, db.addBankAccount(body)]);

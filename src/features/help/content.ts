@@ -331,7 +331,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       {
         id: 'available-balance',
         q: 'Why is my available balance lower than my wallet balance?',
-        a: ['Money you have already asked to withdraw is set aside until it is paid out or rejected, so it isn’t counted as available.'],
+        a: ['₹350 always stays in your wallet to pay your subscription charges, so it can’t be withdrawn. Money you have already asked to withdraw is also set aside until it is paid out or rejected. Available = balance − requests in progress − ₹350.'],
       },
       {
         id: 'withdraw-network',

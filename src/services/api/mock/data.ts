@@ -1094,6 +1094,8 @@ export function createMockDb() {
       }
       return ids;
     },
+    /** Like the server: balance - open requests - the ₹350 every vendor wallet keeps. */
+    withdrawable: () => Math.max(0, balance - db.pendingWithdrawals() - 350),
     createWithdrawal(body: any, key?: string): [number, unknown] {
       if (key && withdrawalKeys.has(key)) {
         const existing = withdrawals.find((w) => w.id === withdrawalKeys.get(key));
@@ -1101,7 +1103,7 @@ export function createMockDb() {
       }
       const amount = Number(body.amount);
       if (amount < 100) return [400, { amount: ['Ensure this value is greater than or equal to 100.'] }];
-      if (amount > balance - db.pendingWithdrawals()) return [409, { detail: 'Amount exceeds your available wallet balance.' }];
+      if (amount > db.withdrawable()) return [409, { detail: 'Amount exceeds what you can withdraw (your balance minus requests in progress and the ₹350 minimum balance).' }];
       const acct = bankAccounts.find((a) => a.id === body.bank_account_id);
       if (!acct) return [400, { bank_account: ['Invalid bank account.'] }];
       if (!acct.is_verified) return [400, { bank_account: ['This bank account has not been verified yet.'] }];

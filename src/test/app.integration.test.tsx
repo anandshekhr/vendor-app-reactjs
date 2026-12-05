@@ -51,7 +51,7 @@ describe('wallet', () => {
   it('shows server balances and signed transaction amounts', async () => {
     renderApp('/wallet', { authenticated: true });
     expect(await screen.findByText('Available to withdraw')).toBeInTheDocument();
-    expect(await screen.findByText('₹10,450.50')).toBeInTheDocument(); // 12,450.50 − 2,000 pending (server value)
+    expect(await screen.findByText('₹10,100.50')).toBeInTheDocument(); // 12,450.50 − 2,000 pending − 350 kept (server value)
     const table = await screen.findByRole('table');
     expect(within(table).getAllByText('Debit').length).toBeGreaterThan(0);
   });

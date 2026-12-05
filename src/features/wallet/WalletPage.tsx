@@ -1,3 +1,4 @@
+import { formatCurrency } from '@/utils/format';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowDownToLine, Clock, Landmark, Wallet } from 'lucide-react';
 import { Button, Card, CardHeader } from '@/components/ui';
@@ -42,7 +43,11 @@ export function WalletPage() {
             icon={<ArrowDownToLine className="h-4 w-4" />}
             loading={breakdown.isLoading}
             tone="success"
-            hint="Balance minus withdrawals in progress"
+            hint={
+              b?.minimum_balance && Number(b.minimum_balance) > 0
+                ? `Balance minus withdrawals in progress and the ${formatCurrency(b.minimum_balance)} that stays in your wallet`
+                : 'Balance minus withdrawals in progress'
+            }
           />
           <StatCard
             label="Withdrawals in progress"

@@ -684,8 +684,11 @@ export interface WalletResponse {
 
 export interface WalletBalanceBreakdown {
   balance: string;
+  /** What can be withdrawn: balance - withdrawals in progress - the minimum balance. */
   available_balance: string;
   pending_withdrawals: string;
+  /** Always kept in the wallet (₹350): pays subscription charges, can't be withdrawn. Older servers omit it. */
+  minimum_balance?: string;
 }
 
 export interface BankAccount {
