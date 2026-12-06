@@ -593,6 +593,13 @@ export function createMockDb() {
       };
     },
     billingPaused: () => billingPausedAt !== null,
+    /** Mirrors wallet/recharge.py: credit once, then (like the server's signal) pay any dues. */
+    recharge(amount: number, paymentId: string) {
+      balance += amount;
+      transactions.unshift({ id: Date.now(), transaction_type: 'credit', amount: amount.toFixed(2), description: 'Wallet recharge', timestamp: new Date().toISOString(), reference_id: paymentId, balance_after: balance.toFixed(2) });
+      const unpaid = billingCharges.filter((c) => c.status === 'failed' || c.status === 'pending');
+      if (unpaid.length && balance >= unpaid.reduce((s, c) => s + Number(c.amount), 0)) db.settleBilling();
+    },
     settleBilling(): [number, unknown] {
       const unpaid = billingCharges.filter((c) => c.status === 'failed' || c.status === 'pending');
       if (!unpaid.length) return [400, { detail: 'Nothing is due.' }];
@@ -1094,6 +1101,8 @@ export function createMockDb() {
       }
       return ids;
     },
+    /** Like the server: balance - open requests - the ₹350 every vendor wallet keeps. */
+    withdrawable: () => Math.max(0, balance - db.pendingWithdrawals() - 350),
     createWithdrawal(body: any, key?: string): [number, unknown] {
       if (key && withdrawalKeys.has(key)) {
         const existing = withdrawals.find((w) => w.id === withdrawalKeys.get(key));
@@ -1101,7 +1110,7 @@ export function createMockDb() {
       }
       const amount = Number(body.amount);
       if (amount < 100) return [400, { amount: ['Ensure this value is greater than or equal to 100.'] }];
-      if (amount > balance - db.pendingWithdrawals()) return [409, { detail: 'Amount exceeds your available wallet balance.' }];
+      if (amount > db.withdrawable()) return [409, { detail: 'Amount exceeds what you can withdraw (your balance minus requests in progress and the ₹350 minimum balance).' }];
       const acct = bankAccounts.find((a) => a.id === body.bank_account_id);
       if (!acct) return [400, { bank_account: ['Invalid bank account.'] }];
       if (!acct.is_verified) return [400, { bank_account: ['This bank account has not been verified yet.'] }];

@@ -51,9 +51,23 @@ describe('wallet', () => {
   it('shows server balances and signed transaction amounts', async () => {
     renderApp('/wallet', { authenticated: true });
     expect(await screen.findByText('Available to withdraw')).toBeInTheDocument();
-    expect(await screen.findByText('₹10,450.50')).toBeInTheDocument(); // 12,450.50 − 2,000 pending (server value)
+    expect(await screen.findByText('₹10,100.50')).toBeInTheDocument(); // 12,450.50 − 2,000 pending − 350 kept (server value)
     const table = await screen.findByRole('table');
     expect(within(table).getAllByText('Debit').length).toBeGreaterThan(0);
+  });
+
+  it('adds money (mock mode skips Razorpay) and the available balance goes up', async () => {
+    const user = userEvent.setup();
+    renderApp('/wallet', { authenticated: true });
+    expect(await screen.findByText('₹10,100.50')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add money' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/^Amount \(₹\)/), '5');
+    expect(within(dialog).getByText(/Add between ₹10/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: '₹500.00' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Pay ₹500.00' }));
+    expect(await screen.findByText('₹500.00 added to your wallet')).toBeInTheDocument();
+    expect(await screen.findByText('₹10,600.50')).toBeInTheDocument();
   });
 });
 
@@ -312,5 +326,18 @@ describe('chat conversations', () => {
   it('opens the conversation linked to an order', async () => {
     const { router } = renderApp('/chat?order=5000', { authenticated: true });
     await waitFor(() => expect(router.state.location.pathname).toBe('/chat/thread-1'));
+  });
+});
+
+describe('subscriptions', () => {
+  it('shows active subscriptions and what to keep ready', async () => {
+    const user = userEvent.setup();
+    renderApp('/subscriptions', { authenticated: true });
+    expect(await screen.findByText('To keep ready today')).toBeInTheDocument();
+    const table = await screen.findByRole('table');
+    expect(within(table).getAllByText('Asha Verma').length).toBe(2);
+    expect(within(table).queryByText('Kabir Singh')).toBeNull(); // paused: not in the active list
+    await user.selectOptions(screen.getByLabelText('Show subscriptions'), 'paused');
+    expect(await within(await screen.findByRole('table')).findByText('Kabir Singh')).toBeInTheDocument();
   });
 });

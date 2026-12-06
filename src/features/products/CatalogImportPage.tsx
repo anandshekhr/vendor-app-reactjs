@@ -88,8 +88,9 @@ export function CatalogImportPage() {
                 setSearch(v);
                 setPage(1);
               }}
-              placeholder="Search name, SKU or brand"
+              placeholder="Name, SKU, brand or barcode"
               label="Search catalogue"
+              scan
               className="w-full sm:flex-1"
             />
             <Select

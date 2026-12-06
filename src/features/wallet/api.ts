@@ -12,11 +12,29 @@ export interface BankAccountCreate {
   is_primary?: boolean;
 }
 
+export interface RechargeOrder {
+  order_id: string;
+  currency: string;
+  /** In paise. */
+  amount: number;
+  razorpay_key: string;
+}
+
 export const walletApi = api.injectEndpoints({
   endpoints: (build) => ({
     getWallet: build.query<WalletResponse, void>({
       query: () => '/vendor/dashboard/api/wallet/',
       providesTags: ['Wallet'],
+    }),
+    /** Add money: creates the Razorpay order (then Checkout, then verifyRecharge). */
+    initiateRecharge: build.mutation<RechargeOrder, { amount: string }>({
+      query: (data) => ({ url: '/api/v2/wallet/recharge/initiate/', method: 'POST', data }),
+    }),
+    /** Credits the wallet once Razorpay's signature checks out (the server credits each payment once). */
+    verifyRecharge: build.mutation<{ status: string }, { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }>({
+      query: (data) => ({ url: '/api/v2/wallet/recharge/verify/', method: 'POST', data }),
+      // A recharge also retries unpaid subscription charges, which can reopen a paused shop.
+      invalidatesTags: ['Wallet', 'Transactions', 'Billing', 'Dashboard', 'Shop', 'OpenStatus'],
     }),
     getBalanceBreakdown: build.query<WalletBalanceBreakdown, void>({
       query: () => '/api/v2/vendors/wallet/balance/',
@@ -72,4 +90,6 @@ export const {
   useListWithdrawalsQuery,
   useGetWithdrawalQuery,
   useCreateWithdrawalMutation,
+  useInitiateRechargeMutation,
+  useVerifyRechargeMutation,
 } = walletApi;

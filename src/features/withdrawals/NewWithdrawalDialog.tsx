@@ -112,7 +112,12 @@ export function NewWithdrawalDialog({ open, onClose }: { open: boolean; onClose:
         <form id="withdraw-form" onSubmit={handleSubmit(() => setStep('review'))} className="space-y-4" noValidate>
           <div className="rounded-md bg-emerald-50 p-3 text-sm dark:bg-emerald-900/20">
             Available to withdraw: <span className="font-semibold">{formatCurrency(available)}</span>
-            <span className="block text-xs text-ink-muted">Minimum ₹{MIN_WITHDRAWAL}. Maximum, fees and processing time are not published by the server.</span>
+            <span className="block text-xs text-ink-muted">
+              Minimum ₹{MIN_WITHDRAWAL}.
+              {balance.data?.minimum_balance && Number(balance.data.minimum_balance) > 0
+                ? ` ${formatCurrency(balance.data.minimum_balance)} always stays in your wallet for subscription charges and can't be withdrawn.`
+                : ''}
+            </span>
           </div>
           {verified.length === 0 ? (
             <div className="flex gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-900/20 dark:text-amber-200">

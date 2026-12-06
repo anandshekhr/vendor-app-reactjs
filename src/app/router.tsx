@@ -28,6 +28,7 @@ const ScannerPage = page(() => import('@/features/scanner/ScannerPage'), 'Scanne
 const PosPage = page(() => import('@/features/pos/PosPage'), 'PosPage');
 const PosSalesPage = page(() => import('@/features/pos/PosSalesPage'), 'PosSalesPage');
 const PosSaleDetailPage = page(() => import('@/features/pos/PosSaleDetailPage'), 'PosSaleDetailPage');
+const SubscriptionsPage = page(() => import('@/features/subscriptions/SubscriptionsPage'), 'SubscriptionsPage');
 const CustomersPage = page(() => import('@/features/customers/CustomersPage'), 'CustomersPage');
 const CustomerDetailPage = page(() => import('@/features/customers/CustomerDetailPage'), 'CustomerDetailPage');
 const ChatPage = page(() => import('@/features/chat/ChatPage'), 'ChatPage');
@@ -105,6 +106,7 @@ export const routes: RouteObject[] = [
       { path: 'employees', element: gated('employees', <EmployeesPage />) },
       { path: 'availability', element: gated('availability', <AvailabilityPage />) },
 
+      { path: 'subscriptions', element: gated('orders', <SubscriptionsPage />) },
       { path: 'customers', element: gated('customers', <CustomersPage />) },
       { path: 'customers/:key', element: gated('customers', <CustomerDetailPage />) },
       { path: 'chat', element: gated('chat', <ChatPage />) },

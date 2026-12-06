@@ -139,6 +139,20 @@ export interface StoreHour {
   is_open: boolean;
 }
 
+/** GET/POST /vendor/dashboard/api/store/open-status/ (accounts/shop_hours.open_state). */
+export interface ShopOpenStatus {
+  is_open_now: boolean;
+  is_accepting_orders: boolean;
+  /** The Open/Closed switch overrides the store hours until `override_until`. */
+  override: '' | 'open' | 'closed';
+  override_until: ISODateTime | null;
+  schedule_open_now: boolean;
+  has_hours: boolean;
+  next_opening: ISODateTime | null;
+  paused_for_dues: boolean;
+}
+export type ShopOpenAction = 'open' | 'close' | 'close_until_reopened';
+
 // ─── Dashboard ───────────────────────────────────────────────────────────────
 
 export interface DashboardStats {
@@ -684,8 +698,11 @@ export interface WalletResponse {
 
 export interface WalletBalanceBreakdown {
   balance: string;
+  /** What can be withdrawn: balance - withdrawals in progress - the minimum balance. */
   available_balance: string;
   pending_withdrawals: string;
+  /** Always kept in the wallet (₹350): pays subscription charges, can't be withdrawn. Older servers omit it. */
+  minimum_balance?: string;
 }
 
 export interface BankAccount {
@@ -1112,6 +1129,39 @@ export interface CustomerRow {
   last_activity_at: ISODateTime | null;
   last_order_id: number | null;
   last_booking_id: number | null;
+}
+
+/** GET /vendor/dashboard/api/subscriptions/ (vendor_dashboard/api/subscriptions.py). */
+export type ProductSubscriptionStatus = 'active' | 'paused' | 'cancelled' | 'expired';
+export interface ProductSubscriptionRow {
+  id: number;
+  customer_key: string;
+  customer_name: string;
+  /** Always masked. */
+  customer_phone: string;
+  product: { id: number; name: string; image: string | null; unit: string | null; is_active: boolean };
+  quantity: number;
+  frequency: 'daily' | 'alternate_day' | 'every_3_days' | 'weekly' | 'biweekly' | 'monthly' | 'yearly';
+  frequency_display: string;
+  status: ProductSubscriptionStatus;
+  status_display: string;
+  start_date: string;
+  end_date: string | null;
+  next_delivery: string | null;
+  amount_per_delivery: Decimal;
+  remarks: string;
+  created_at: ISODateTime;
+}
+export interface SubscriptionPacking {
+  date: string;
+  items: { product_id: number; name: string; quantity: number; customers: number }[];
+}
+export interface ProductSubscriptionList {
+  summary: { active: number; paused: number; customers: number; today: SubscriptionPacking; tomorrow: SubscriptionPacking };
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: ProductSubscriptionRow[];
 }
 
 export interface CustomerList {
