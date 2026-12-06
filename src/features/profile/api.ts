@@ -1,5 +1,5 @@
 import { api } from '@/services/api';
-import type { DocumentFile, DocumentFiles, ShopCategories, ShopDocumentRecord, ShopProfile, ShopQrResponse, StoreHour, VendorMe } from '@/types/api';
+import type { DocumentFile, DocumentFiles, ShopCategories, ShopDocumentRecord, ShopOpenAction, ShopOpenStatus, ShopProfile, ShopQrResponse, StoreHour, VendorMe } from '@/types/api';
 
 export const profileApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -13,7 +13,15 @@ export const profileApi = api.injectEndpoints({
     }),
     updateShopProfile: build.mutation<ShopProfile, Partial<ShopProfile> | FormData>({
       query: (data) => ({ url: '/vendor/dashboard/api/store/profile/', method: 'PATCH', data }),
-      invalidatesTags: ['Shop', 'Me'],
+      invalidatesTags: ['Shop', 'Me', 'OpenStatus'],
+    }),
+    getOpenStatus: build.query<ShopOpenStatus, void>({
+      query: () => '/vendor/dashboard/api/store/open-status/',
+      providesTags: ['OpenStatus'],
+    }),
+    setOpenStatus: build.mutation<ShopOpenStatus, ShopOpenAction>({
+      query: (action) => ({ url: '/vendor/dashboard/api/store/open-status/', method: 'POST', data: { action } }),
+      invalidatesTags: ['OpenStatus', 'Shop', 'Me'],
     }),
     getShopCategories: build.query<ShopCategories, void>({
       query: () => '/vendor/dashboard/api/store/categories/',
@@ -42,7 +50,7 @@ export const profileApi = api.injectEndpoints({
         method: 'PUT',
         data: rows.map((r) => ({ day: r.day_of_week, opening_time: r.opening_time, closing_time: r.closing_time, is_open: r.is_open })),
       }),
-      invalidatesTags: ['StoreHours'],
+      invalidatesTags: ['StoreHours', 'OpenStatus'],
     }),
     getStoreDocuments: build.query<ShopDocumentRecord | null, void>({
       query: () => '/vendor/dashboard/api/store/documents/',
@@ -68,6 +76,8 @@ export const {
   useGetMeQuery,
   useGetShopProfileQuery,
   useUpdateShopProfileMutation,
+  useGetOpenStatusQuery,
+  useSetOpenStatusMutation,
   useGetShopCategoriesQuery,
   useGetDocumentFilesQuery,
   useUploadDocumentFileMutation,

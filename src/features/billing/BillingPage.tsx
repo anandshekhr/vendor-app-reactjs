@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CalendarClock, Receipt, Wallet } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Plus, Receipt, Wallet } from 'lucide-react';
 import { Badge, Button, Card, CardBody, CardHeader, Skeleton } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StatCard } from '@/components/layout/StatCard';
@@ -10,6 +11,7 @@ import { useToast } from '@/hooks/useToast';
 import { isApiError } from '@/services/api/errors';
 import { formatCurrency, formatDate, formatDateTime } from '@/utils/format';
 import type { BillingCharge } from '@/types/api';
+import { AddMoneyDialog } from '@/features/wallet/AddMoneyDialog';
 import { useGetBillingQuery, useSettleBillingMutation } from './api';
 
 const PER = { daily: 'day', weekly: 'week', monthly: 'month' } as const;
@@ -20,11 +22,13 @@ export function BillingPage() {
   const toast = useToast();
   const { data, isLoading, error, refetch } = useGetBillingQuery();
   const [settle, settleState] = useSettleBillingMutation();
+  const [adding, setAdding] = useState(false);
 
   if (error) return <ErrorState error={error} onRetry={refetch} />;
   if (isLoading || !data) return <Skeleton className="h-96 w-full" />;
   const due = Number(data.due);
   const canPay = due > 0 && Number(data.wallet_balance) > 0;
+  const shortBy = Math.max(0, due - Number(data.wallet_balance));
 
   const pay = async () => {
     try {
@@ -38,16 +42,32 @@ export function BillingPage() {
 
   return (
     <>
-      <PageHeader title="Subscription & billing" description="Each of your categories may have a subscription, charged from your wallet every morning." />
+      <PageHeader
+        title="Subscription & billing"
+        description="Each of your categories may have a subscription, charged from your wallet every morning."
+        actions={
+          <Button variant={shortBy > 0 ? 'primary' : 'outline'} leftIcon={<Plus className="h-4 w-4" />} onClick={() => setAdding(true)}>
+            Add money
+          </Button>
+        }
+      />
+      <AddMoneyDialog key={String(adding)} open={adding} onClose={() => setAdding(false)} suggested={shortBy > 0 ? shortBy : undefined} />
       {data.paused && (
         <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900 dark:bg-red-900/20 dark:text-red-200">
           <span className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5 shrink-0" />
             Your shop is not taking orders since {data.paused_at ? formatDateTime(data.paused_at) : 'recently'} because {formatCurrency(data.due)} is overdue. It reopens as soon as the dues are paid.
           </span>
-          <Button size="sm" onClick={pay} loading={settleState.isLoading} disabled={!canPay}>
-            Pay {formatCurrency(data.due)} now
-          </Button>
+          <span className="flex gap-2">
+            {shortBy > 0 && (
+              <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+                Add {formatCurrency(shortBy)}
+              </Button>
+            )}
+            <Button size="sm" onClick={pay} loading={settleState.isLoading} disabled={!canPay}>
+              Pay {formatCurrency(data.due)} now
+            </Button>
+          </span>
         </div>
       )}
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">

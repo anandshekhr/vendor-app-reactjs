@@ -81,3 +81,15 @@ export function titleCase(value: string | null | undefined): string {
     .toLowerCase()
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
+
+/** "today 9:00 am", "tomorrow 9:00 am" or "Mon, 9 Dec 9:00 am": when a shop opens or closes next. */
+export function formatWhen(value: string | number | Date | null | undefined, now: Date = new Date()): string {
+  const d = toDate(value);
+  if (!d) return '—';
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(d) - day(now)) / 86_400_000);
+  const time = formatTime(d);
+  if (days === 0) return `today ${time}`;
+  if (days === 1) return `tomorrow ${time}`;
+  return `${d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })} ${time}`;
+}

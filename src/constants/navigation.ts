@@ -21,6 +21,7 @@ import {
   Wrench,
   ArrowDownToLine,
   QrCode,
+  Repeat,
   Printer,
   LifeBuoy,
   type LucideIcon,
@@ -50,6 +51,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Point of Sale', to: '/pos', icon: ShoppingCart, capability: 'pos', badgeKey: 'offlineSales' },
       { label: 'Orders', to: '/orders', icon: ClipboardList, capability: 'orders', badgeKey: 'orders' },
+      { label: 'Subscriptions', to: '/subscriptions', icon: Repeat, capability: 'orders' },
       { label: 'Deliveries', to: '/deliveries', icon: Truck, capability: 'delivery' },
       { label: 'Printing orders', to: '/printing', icon: Printer, capability: 'printing', badgeKey: 'printing' },
     ],

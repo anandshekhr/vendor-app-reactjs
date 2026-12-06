@@ -192,6 +192,42 @@ export function createMockDb() {
       items: lines,
     };
   });
+  // A subscription order made at 10 PM last night for tomorrow; the shop can act on it from 7 AM tomorrow.
+  {
+    const p = products[0];
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const day = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+    const opens = new Date(tomorrow);
+    opens.setHours(7, 0, 0, 0);
+    const amount = (finalPrice(p) * 2).toFixed(2);
+    orders.unshift({
+      ...orders[0],
+      id: 1101,
+      order: 5100,
+      external_id: 'ORD-SUB-5100',
+      customer_name: 'Meera Nair',
+      customer_phone: '9845012345',
+      item_total: amount,
+      shipping_amount: '0.00',
+      total_amount: amount,
+      status: 'created',
+      status_display: 'created',
+      source: 'online',
+      is_paid: true,
+      delivered_at: null,
+      rejection_reason: '',
+      created_at: iso(60),
+      updated_at: iso(60),
+      invoice_token: crypto.randomUUID(),
+      items: [{ id: 11010, order: 5100, product: p.id, product_snapshot: { id: p.id, name: p.name, sku: p.sku }, quantity: 2, unit_price: finalPrice(p).toFixed(2), line_total: amount }],
+      subscription: {
+        subscription_id: 42, delivery_date: day, actionable_from: opens.toISOString(), actionable: false,
+        product_name: p.name, pack_label: '', sku: p.sku, quantity: 2, unit_price: finalPrice(p).toFixed(2), amount,
+        payment_status: 'paid', payment_method: 'wallet',
+      },
+    });
+  }
   const history: Record<number, { id: number; from_status: string | null; to_status: string; note: string | null; changed_by: number | null; created_at: string }[]> = {};
 
   const catalog: CatalogService[] = [
@@ -593,6 +629,13 @@ export function createMockDb() {
       };
     },
     billingPaused: () => billingPausedAt !== null,
+    /** Mirrors wallet/recharge.py: credit once, then (like the server's signal) pay any dues. */
+    recharge(amount: number, paymentId: string) {
+      balance += amount;
+      transactions.unshift({ id: Date.now(), transaction_type: 'credit', amount: amount.toFixed(2), description: 'Wallet recharge', timestamp: new Date().toISOString(), reference_id: paymentId, balance_after: balance.toFixed(2) });
+      const unpaid = billingCharges.filter((c) => c.status === 'failed' || c.status === 'pending');
+      if (unpaid.length && balance >= unpaid.reduce((s, c) => s + Number(c.amount), 0)) db.settleBilling();
+    },
     settleBilling(): [number, unknown] {
       const unpaid = billingCharges.filter((c) => c.status === 'failed' || c.status === 'pending');
       if (!unpaid.length) return [400, { detail: 'Nothing is due.' }];
@@ -656,6 +699,7 @@ export function createMockDb() {
       is_paid: o.is_paid,
       source: o.source,
       delivery: db.delivery(o),
+      subscription: o.subscription ?? null,
       created_at: o.created_at,
     }),
     orderDetail: (o: VendorOrderFull) => ({
@@ -683,6 +727,7 @@ export function createMockDb() {
       invoice_url: null,
       platform_order_id: o.order,
       delivery: db.delivery(o),
+      subscription: o.subscription ?? null,
       history: history[o.id] ?? [{ id: o.id * 10, from_status: null, to_status: 'created', note: null, changed_by: null, created_at: o.created_at }],
     }),
     deliveryOverrides: {} as Record<number, DeliverySummary['state']>,
@@ -704,6 +749,9 @@ export function createMockDb() {
       const to = ACTION_TO_STATUS[action];
       if (!to) return 'Unknown action.';
       if (!(TRANSITIONS[o.status] ?? []).includes(to)) return `Cannot change vendor order from '${o.status}' to '${to}'.`;
+      if (o.subscription && Date.now() < new Date(o.subscription.actionable_from).getTime()) {
+        return 'This is a subscription order. You can act on it from your opening time on the delivery date.';
+      }
       (history[o.id] ??= [...db.orderDetail(o).history]).push({ id: Date.now(), from_status: o.status, to_status: to, note, changed_by: 1, created_at: new Date().toISOString() });
       o.status = to;
       if (to === 'rejected') o.rejection_reason = note;
@@ -1094,6 +1142,8 @@ export function createMockDb() {
       }
       return ids;
     },
+    /** Like the server: balance - open requests - the ₹350 every vendor wallet keeps. */
+    withdrawable: () => Math.max(0, balance - db.pendingWithdrawals() - 350),
     createWithdrawal(body: any, key?: string): [number, unknown] {
       if (key && withdrawalKeys.has(key)) {
         const existing = withdrawals.find((w) => w.id === withdrawalKeys.get(key));
@@ -1101,7 +1151,7 @@ export function createMockDb() {
       }
       const amount = Number(body.amount);
       if (amount < 100) return [400, { amount: ['Ensure this value is greater than or equal to 100.'] }];
-      if (amount > balance - db.pendingWithdrawals()) return [409, { detail: 'Amount exceeds your available wallet balance.' }];
+      if (amount > db.withdrawable()) return [409, { detail: 'Amount exceeds what you can withdraw (your balance minus requests in progress and the ₹350 minimum balance).' }];
       const acct = bankAccounts.find((a) => a.id === body.bank_account_id);
       if (!acct) return [400, { bank_account: ['Invalid bank account.'] }];
       if (!acct.is_verified) return [400, { bank_account: ['This bank account has not been verified yet.'] }];

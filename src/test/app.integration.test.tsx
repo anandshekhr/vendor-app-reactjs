@@ -51,9 +51,23 @@ describe('wallet', () => {
   it('shows server balances and signed transaction amounts', async () => {
     renderApp('/wallet', { authenticated: true });
     expect(await screen.findByText('Available to withdraw')).toBeInTheDocument();
-    expect(await screen.findByText('₹10,450.50')).toBeInTheDocument(); // 12,450.50 − 2,000 pending (server value)
+    expect(await screen.findByText('₹10,100.50')).toBeInTheDocument(); // 12,450.50 − 2,000 pending − 350 kept (server value)
     const table = await screen.findByRole('table');
     expect(within(table).getAllByText('Debit').length).toBeGreaterThan(0);
+  });
+
+  it('adds money (mock mode skips Razorpay) and the available balance goes up', async () => {
+    const user = userEvent.setup();
+    renderApp('/wallet', { authenticated: true });
+    expect(await screen.findByText('₹10,100.50')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add money' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/^Amount \(₹\)/), '5');
+    expect(within(dialog).getByText(/Add between ₹10/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: '₹500.00' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Pay ₹500.00' }));
+    expect(await screen.findByText('₹500.00 added to your wallet')).toBeInTheDocument();
+    expect(await screen.findByText('₹10,600.50')).toBeInTheDocument();
   });
 });
 
@@ -255,6 +269,35 @@ describe('invoice', () => {
   });
 });
 
+describe('subscription orders', () => {
+  it('are listed with a badge and can be filtered', async () => {
+    const user = userEvent.setup();
+    renderApp('/orders', { authenticated: true });
+    const row = (await screen.findByText('#1101')).closest('tr')!;
+    expect(within(row).getByText(/Subscription ·/)).toBeInTheDocument();
+    expect(within(row).getByText('Paid · wallet')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Order type'), 'regular');
+    await waitFor(() => expect(screen.queryByText('#1101')).not.toBeInTheDocument());
+    expect(await screen.findByText('#1100')).toBeInTheDocument();
+  });
+
+  it('wait for the shop to open before they can be accepted', async () => {
+    renderApp('/orders/1101', { authenticated: true });
+    expect(await screen.findByText('Subscription order')).toBeInTheDocument();
+    expect(screen.getByText('#42')).toBeInTheDocument();
+    expect(screen.getByText('Paid from wallet')).toBeInTheDocument();
+    expect(screen.getByText(/You can accept it from 7:00 am/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Accept order' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeDisabled();
+  });
+
+  it('regular orders keep their actions', async () => {
+    renderApp('/orders/1100', { authenticated: true });
+    expect(await screen.findByRole('button', { name: 'Accept order' })).toBeEnabled();
+    expect(screen.queryByText('Subscription order')).not.toBeInTheDocument();
+  });
+});
+
 describe('shop QR code', () => {
   it('creates a QR code and offers printing', async () => {
     const user = userEvent.setup();
@@ -312,5 +355,18 @@ describe('chat conversations', () => {
   it('opens the conversation linked to an order', async () => {
     const { router } = renderApp('/chat?order=5000', { authenticated: true });
     await waitFor(() => expect(router.state.location.pathname).toBe('/chat/thread-1'));
+  });
+});
+
+describe('subscriptions', () => {
+  it('shows active subscriptions and what to keep ready', async () => {
+    const user = userEvent.setup();
+    renderApp('/subscriptions', { authenticated: true });
+    expect(await screen.findByText('To keep ready today')).toBeInTheDocument();
+    const table = await screen.findByRole('table');
+    expect(within(table).getAllByText('Asha Verma').length).toBe(2);
+    expect(within(table).queryByText('Kabir Singh')).toBeNull(); // paused: not in the active list
+    await user.selectOptions(screen.getByLabelText('Show subscriptions'), 'paused');
+    expect(await within(await screen.findByRole('table')).findByText('Kabir Singh')).toBeInTheDocument();
   });
 });

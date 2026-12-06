@@ -6,12 +6,14 @@ export interface OrderListParams {
   status?: string;
   q?: string;
   page?: number;
+  /** subscription | regular; omitted = all orders. */
+  kind?: string;
 }
 
 export const ordersApi = api.injectEndpoints({
   endpoints: (build) => ({
     listOrders: build.query<Paginated<OrderListItem>, OrderListParams>({
-      query: ({ status = 'all', q, page = 1 }) => ({ url: '/vendor/dashboard/api/orders/', params: { status, q, page } }),
+      query: ({ status = 'all', q, page = 1, kind }) => ({ url: '/vendor/dashboard/api/orders/', params: { status, q, page, kind: kind || undefined } }),
       transformResponse: (data: unknown) => normalizePage<OrderListItem>(data),
       providesTags: (res) => [{ type: 'Orders', id: 'LIST' }, ...(res?.results ?? []).map((o) => ({ type: 'Order' as const, id: o.id }))],
     }),

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
+import { CameraScanButton } from '@/features/scanner/CameraScanButton';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Boxes, ImagePlus, Trash2 } from 'lucide-react';
 import { Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Field, Input, Select, Skeleton, Textarea } from '@/components/ui';
@@ -353,8 +354,23 @@ export function ProductFormPage() {
               <Field label="Low-stock alert at" error={errors.low_stock_threshold?.message} hint="Flagged when stock is at or below this level.">
                 <Input inputMode="numeric" {...register('low_stock_threshold')} />
               </Field>
-              <Field label="Barcode" error={errors.barcode?.message} hint="Scan with a handheld scanner or type it. Must be unique in your shop.">
-                <Input autoComplete="off" {...register('barcode')} />
+              <Field label="Barcode" controlId="product-barcode" error={errors.barcode?.message} hint="Scan it with the camera or a handheld scanner, or type it. Must be unique in your shop.">
+                <div className="flex gap-2">
+                  <Input
+                    id="product-barcode"
+                    autoComplete="off"
+                    aria-invalid={errors.barcode ? true : undefined}
+                    aria-describedby={errors.barcode ? 'product-barcode-error' : 'product-barcode-hint'}
+                    className="min-w-0 flex-1"
+                    {...register('barcode')}
+                  />
+                  <CameraScanButton
+                    onScan={(code, type) => {
+                      setValue('barcode', code, { shouldDirty: true, shouldValidate: true });
+                      if ((BARCODE_TYPES as readonly string[]).includes(type)) setValue('barcode_type', type as (typeof BARCODE_TYPES)[number], { shouldDirty: true });
+                    }}
+                  />
+                </div>
               </Field>
               <Field label="Barcode type" error={errors.barcode_type?.message}>
                 <Select {...register('barcode_type')}>

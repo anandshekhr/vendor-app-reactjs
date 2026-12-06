@@ -79,7 +79,7 @@ export function InventoryPage() {
       <Card>
         <CardHeader title="Stock levels" />
         <div className="flex flex-col gap-3 border-b border-line p-3 sm:flex-row sm:items-center sm:justify-between">
-          <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Name, SKU or barcode" label="Search stock" />
+          <SearchInput value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Name, SKU or barcode" label="Search stock" scan />
         </div>
         <Tabs
           label="Stock filter"

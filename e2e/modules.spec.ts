@@ -142,7 +142,7 @@ test('help: searchable answers for this shop, linked to the right screen', async
   await page.getByRole('main').getByRole('link', { name: 'Withdrawals', exact: true }).click();
   await expect(page).toHaveURL(/\/wallet\/withdrawals$/);
   await page.goto('/help#reopen-shop');
-  await expect(page.getByText('Open Subscription & billing and press Pay from wallet.', { exact: false })).toBeVisible();
+  await expect(page.getByText('press Add money first; then press Pay from wallet', { exact: false })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -191,19 +191,54 @@ test('table pages fit the screen width (dialogs stay fully on screen on phones)'
   }
 });
 
-test('shop status: close from the top bar (asks first) and open again', async ({ page }) => {
+test('shop status: close from the top bar (asks how long) and open again', async ({ page }) => {
+  // Mock store hours: 8 am to 9 pm, Monday to Saturday. Wednesday 11 am is inside them.
+  await page.clock.setFixedTime(new Date(2026, 11, 9, 11, 0));
   const errors = await login(page);
   const toggle = page.getByRole('switch', { name: 'Shop open' });
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
   await toggle.click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('Close your shop?')).toBeVisible();
+  await expect(dialog.getByRole('radio', { name: /Until it opens tomorrow/ })).toBeChecked();
   await dialog.getByRole('button', { name: 'Close shop' }).click();
   await expect(page.getByText('Your shop is closed')).toBeVisible();
+  await expect(page.getByText(/It opens again by itself tomorrow/)).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await toggle.click(); // opening needs no confirmation
   await expect(page.getByText('Your shop is open')).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+  // Closed until I open it again: stays closed, whatever the hours say.
+  await toggle.click();
+  await dialog.getByRole('radio', { name: 'Until I open it again' }).check();
+  await dialog.getByRole('button', { name: 'Close shop' }).click();
+  await expect(page.getByText('No new orders until you open it again.')).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  expect(errors).toEqual([]);
+});
+
+test('shop status: opening outside store hours overrides them until the next opening', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 9, 22, 30)); // Wednesday 10:30 pm, after closing
+  const errors = await login(page);
+  const toggle = page.getByRole('switch', { name: 'Shop open' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(toggle).toHaveAttribute('title', /Closed · store hours, opens tomorrow/);
+  await toggle.click();
+  await expect(page.getByText(/outside your store hours. Your hours apply again from tomorrow/)).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  expect(errors).toEqual([]);
+});
+
+test('wallet: add money', async ({ page }) => {
+  const errors = await login(page);
+  await page.goto('/wallet');
+  await page.getByRole('button', { name: 'Add money' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: '₹1,000.00' }).click();
+  await dialog.getByRole('button', { name: 'Pay ₹1,000.00' }).click();
+  await expect(page.getByText('₹1,000.00 added to your wallet')).toBeVisible();
+  await expect(page.getByText('₹11,100.50')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -257,5 +292,31 @@ test('product form: the same details as the admin form, saved and shown again', 
   await expect(page.getByLabel('GST %')).toHaveValue('12');
   await expect(page.getByLabel('SEO title')).toHaveValue('Masala chips 5 x 100 g');
   await expect(page.getByLabel('Returnable')).toBeChecked();
+  expect(errors).toEqual([]);
+});
+
+test('subscriptions: from the menu, with what to keep ready today and tomorrow', async ({ page }) => {
+  const errors = await login(page);
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: 'Subscriptions' }).click();
+  await expect(page.getByRole('heading', { name: 'Subscriptions', exact: true })).toBeVisible();
+  await expect(page.getByText('To keep ready today')).toBeVisible();
+  await expect(page.getByText('To keep ready tomorrow')).toBeVisible();
+  await expect(page.getByRole('table').getByText('Ravi Kumar')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('barcode fields: a camera scan button on the product form and the product, stock and catalogue searches', async ({ page }) => {
+  const errors = await login(page);
+  await page.goto('/products/new');
+  await page.getByRole('button', { name: 'Scan barcode with camera' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Scan a barcode' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  for (const path of ['/products', '/inventory', '/products/catalog']) {
+    await page.goto(path);
+    await expect(page.getByRole('button', { name: 'Scan a barcode to search' })).toBeVisible();
+  }
   expect(errors).toEqual([]);
 });
