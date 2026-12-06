@@ -269,6 +269,35 @@ describe('invoice', () => {
   });
 });
 
+describe('subscription orders', () => {
+  it('are listed with a badge and can be filtered', async () => {
+    const user = userEvent.setup();
+    renderApp('/orders', { authenticated: true });
+    const row = (await screen.findByText('#1101')).closest('tr')!;
+    expect(within(row).getByText(/Subscription ·/)).toBeInTheDocument();
+    expect(within(row).getByText('Paid · wallet')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Order type'), 'regular');
+    await waitFor(() => expect(screen.queryByText('#1101')).not.toBeInTheDocument());
+    expect(await screen.findByText('#1100')).toBeInTheDocument();
+  });
+
+  it('wait for the shop to open before they can be accepted', async () => {
+    renderApp('/orders/1101', { authenticated: true });
+    expect(await screen.findByText('Subscription order')).toBeInTheDocument();
+    expect(screen.getByText('#42')).toBeInTheDocument();
+    expect(screen.getByText('Paid from wallet')).toBeInTheDocument();
+    expect(screen.getByText(/You can accept it from 7:00 am/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Accept order' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeDisabled();
+  });
+
+  it('regular orders keep their actions', async () => {
+    renderApp('/orders/1100', { authenticated: true });
+    expect(await screen.findByRole('button', { name: 'Accept order' })).toBeEnabled();
+    expect(screen.queryByText('Subscription order')).not.toBeInTheDocument();
+  });
+});
+
 describe('shop QR code', () => {
   it('creates a QR code and offers printing', async () => {
     const user = userEvent.setup();
