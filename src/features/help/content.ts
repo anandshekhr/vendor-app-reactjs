@@ -126,6 +126,14 @@ export const HELP_TOPICS: HelpTopic[] = [
         ],
       },
       {
+        id: 'subscriptions',
+        q: 'Where do I see customers who subscribed to my products?',
+        a: [
+          'Open Subscriptions. It lists every customer subscription to your products (daily, every 2 or 3 days, weekly, fortnightly or monthly) with the next delivery day, and shows what to keep ready today and tomorrow so you have stock for your regular customers.',
+        ],
+        links: [{ label: 'Subscriptions', to: '/subscriptions' }],
+      },
+      {
         id: 'order-steps',
         q: 'What do I do with a new order?',
         a: [

@@ -33,7 +33,7 @@ describe('help content', () => {
   });
 
   it('links only to routes the portal has', () => {
-    const routes = /^\/(orders|deliveries|printing(\/settings)?|products\/catalog|inventory(\/movements|\/low-stock)?|pos(\/sales)?|bookings|employees|availability|customers|chat|wallet(\/withdrawals)?|bank-accounts|profile(\/documents|\/qr)?|billing|settings(\/printer)?|reports)(\?.*)?$/;
+    const routes = /^\/(orders|deliveries|printing(\/settings)?|products\/catalog|inventory(\/movements|\/low-stock)?|pos(\/sales)?|bookings|employees|availability|customers|subscriptions|chat|wallet(\/withdrawals)?|bank-accounts|profile(\/documents|\/qr)?|billing|settings(\/printer)?|reports)(\?.*)?$/;
     for (const q of HELP_TOPICS.flatMap((t) => t.questions)) for (const l of q.links ?? []) expect(l.to).toMatch(routes);
   });
 });

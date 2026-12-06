@@ -328,3 +328,16 @@ describe('chat conversations', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/chat/thread-1'));
   });
 });
+
+describe('subscriptions', () => {
+  it('shows active subscriptions and what to keep ready', async () => {
+    const user = userEvent.setup();
+    renderApp('/subscriptions', { authenticated: true });
+    expect(await screen.findByText('To keep ready today')).toBeInTheDocument();
+    const table = await screen.findByRole('table');
+    expect(within(table).getAllByText('Asha Verma').length).toBe(2);
+    expect(within(table).queryByText('Kabir Singh')).toBeNull(); // paused: not in the active list
+    await user.selectOptions(screen.getByLabelText('Show subscriptions'), 'paused');
+    expect(await within(await screen.findByRole('table')).findByText('Kabir Singh')).toBeInTheDocument();
+  });
+});

@@ -8,7 +8,7 @@
 import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import { installMockAdapter } from '../client';
 import { MOCK_RAZORPAY_KEY } from '../../payments/razorpay';
-import type { ApplicantApplication } from '@/types/api';
+import type { ApplicantApplication, ProductSubscriptionRow } from '@/types/api';
 import { createMockDb, type MockDb } from './data';
 
 type Handler = (ctx: { params: Record<string, string>; query: URLSearchParams; body: any; db: MockDb; headers: Record<string, string> }) => [number, unknown];
@@ -208,6 +208,82 @@ on('POST', '/vendor/dashboard/api/store/open-status/', ({ db, body }) => {
     return [400, { action: ['Choose open, close or close_until_reopened.'] }];
   }
   return [200, mockOpenState(db)];
+});
+// Mirrors vendor_dashboard/api/subscriptions.py.
+const EVERY: Record<string, number> = { daily: 1, alternate_day: 2, every_3_days: 3, weekly: 7, biweekly: 14 };
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dayOf = (s: string) => {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+function mockDelivers(r: ProductSubscriptionRow, day: Date) {
+  const start = dayOf(r.start_date);
+  if (r.status !== 'active' || day < start || (r.end_date && day > dayOf(r.end_date))) return false;
+  const n = EVERY[r.frequency];
+  if (n) return Math.round((day.getTime() - start.getTime()) / 86_400_000) % n === 0;
+  if (r.frequency === 'monthly') return day.getDate() === Math.min(start.getDate(), new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate());
+  return day.getMonth() === start.getMonth() && day.getDate() === start.getDate();
+}
+const mockSubs = new WeakMap<MockDb, ProductSubscriptionRow[]>();
+function mockSubscriptions(db: MockDb): ProductSubscriptionRow[] {
+  if (!mockSubs.has(db)) {
+    const today = new Date();
+    const ago = (n: number) => isoDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() - n));
+    const plan: [number, string, number, ProductSubscriptionRow['frequency'], ProductSubscriptionRow['status'], number][] = [
+      [0, 'Asha Verma', 2, 'daily', 'active', 40],
+      [0, 'Ravi Kumar', 1, 'alternate_day', 'active', 9],
+      [1, 'Asha Verma', 1, 'weekly', 'active', 14],
+      [2, 'Meena Iyer', 3, 'every_3_days', 'active', 5],
+      [3, 'Kabir Singh', 1, 'monthly', 'paused', 60],
+      [1, 'Imran Shaikh', 1, 'biweekly', 'cancelled', 90],
+    ];
+    mockSubs.set(db, plan.map(([pi, name, qty, frequency, status, since], i) => {
+      const p = db.products[pi % db.products.length];
+      const start = ago(since);
+      return {
+        id: 500 + i, customer_key: `u${70 + i}`, customer_name: name, customer_phone: `+91•••••••${String(301 + i * 17).slice(-3)}`,
+        product: { id: p.id, name: p.name, image: null, unit: null, is_active: p.is_active !== false },
+        quantity: qty, frequency, frequency_display: { daily: 'Daily', alternate_day: 'Alternate Day', every_3_days: 'Every 3 Days', weekly: 'Weekly', biweekly: 'Bi-Weekly', monthly: 'Monthly', yearly: 'Yearly' }[frequency],
+        status, status_display: status[0].toUpperCase() + status.slice(1), start_date: start, end_date: isoDay(new Date(dayOf(start).getTime() + 365 * 86_400_000)),
+        next_delivery: null, amount_per_delivery: (Number(p.price) * qty).toFixed(2), remarks: '', created_at: dayOf(start).toISOString(),
+      };
+    }));
+  }
+  const today = new Date();
+  const base = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  return mockSubs.get(db)!.map((r) => {
+    let next: string | null = null;
+    for (let i = 0; i < 400 && !next; i++) {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
+      if (mockDelivers(r, d)) next = isoDay(d);
+    }
+    return { ...r, next_delivery: next };
+  });
+}
+on('GET', '/vendor/dashboard/api/subscriptions/', ({ db, query }) => {
+  const all = mockSubscriptions(db);
+  const active = all.filter((r) => r.status === 'active');
+  const today = new Date();
+  const packing = (offset: number) => {
+    const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset);
+    const map = new Map<number, { product_id: number; name: string; quantity: number; customers: number }>();
+    for (const r of active.filter((x) => mockDelivers(x, day))) {
+      const t = map.get(r.product.id) ?? { product_id: r.product.id, name: r.product.name, quantity: 0, customers: 0 };
+      t.quantity += r.quantity;
+      t.customers += 1;
+      map.set(r.product.id, t);
+    }
+    return { date: isoDay(day), items: [...map.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+  };
+  const status = query.get('status') || 'active';
+  const q = (query.get('q') || '').toLowerCase();
+  const rows = all
+    .filter((r) => (status === 'all' ? true : status === 'ended' ? r.status === 'cancelled' || r.status === 'expired' : r.status === status))
+    .filter((r) => !q || r.product.name.toLowerCase().includes(q) || r.customer_name.toLowerCase().includes(q));
+  return [200, {
+    summary: { active: active.length, paused: all.filter((r) => r.status === 'paused').length, customers: new Set(active.map((r) => r.customer_key)).size, today: packing(0), tomorrow: packing(1) },
+    ...paginate(rows, query, 25),
+  }];
 });
 on('GET', '/vendor/dashboard/api/store/documents/', ({ db }) => [200, db.documents]);
 on('PATCH', '/vendor/dashboard/api/store/documents/', ({ db, body }) => {

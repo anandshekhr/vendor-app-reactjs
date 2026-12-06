@@ -294,3 +294,14 @@ test('product form: the same details as the admin form, saved and shown again', 
   await expect(page.getByLabel('Returnable')).toBeChecked();
   expect(errors).toEqual([]);
 });
+
+test('subscriptions: from the menu, with what to keep ready today and tomorrow', async ({ page }) => {
+  const errors = await login(page);
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: 'Subscriptions' }).click();
+  await expect(page.getByRole('heading', { name: 'Subscriptions', exact: true })).toBeVisible();
+  await expect(page.getByText('To keep ready today')).toBeVisible();
+  await expect(page.getByText('To keep ready tomorrow')).toBeVisible();
+  await expect(page.getByRole('table').getByText('Ravi Kumar')).toBeVisible();
+  expect(errors).toEqual([]);
+});
