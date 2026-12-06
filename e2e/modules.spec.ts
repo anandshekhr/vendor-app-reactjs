@@ -305,3 +305,18 @@ test('subscriptions: from the menu, with what to keep ready today and tomorrow',
   await expect(page.getByRole('table').getByText('Ravi Kumar')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('barcode fields: a camera scan button on the product form and the product, stock and catalogue searches', async ({ page }) => {
+  const errors = await login(page);
+  await page.goto('/products/new');
+  await page.getByRole('button', { name: 'Scan barcode with camera' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Scan a barcode' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  for (const path of ['/products', '/inventory', '/products/catalog']) {
+    await page.goto(path);
+    await expect(page.getByRole('button', { name: 'Scan a barcode to search' })).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});

@@ -92,8 +92,9 @@ export function ProductsPage() {
                 setSearch(v);
                 setPage(1);
               }}
-              placeholder="Search name or SKU"
+              placeholder="Name, SKU or barcode"
               label="Search products"
+              scan
             />
             <Select
               aria-label="Filter by status"

@@ -333,7 +333,7 @@ on('GET', '/vendor/dashboard/api/products/', ({ db, query }) => {
   const s = (query.get('search') ?? '').toLowerCase();
   const status = query.get('status');
   const rows = db.products
-    .filter((p) => !s || p.name.toLowerCase().includes(s) || p.sku.toLowerCase().includes(s))
+    .filter((p) => !s || p.name.toLowerCase().includes(s) || p.sku.toLowerCase().includes(s) || (p.barcode ?? '').toLowerCase().includes(s))
     .filter((p) => (status === 'active' ? p.is_active : status === 'inactive' ? !p.is_active : status === 'low_stock' ? p.stock <= p.low_stock_threshold : true))
     .map(db.productListItem);
   return [200, paginate(rows, query)];
@@ -386,7 +386,7 @@ on('GET', '/vendor/dashboard/api/products/master-catalog/', ({ db, query }) => {
   const q = (query.get('search') ?? '').toLowerCase();
   const added = new Set(db.products.map((p) => p.name));
   const rows = db.masterCatalog
-    .filter((m) => !q || [m.name, m.sku, m.brand_name ?? ''].some((v) => v.toLowerCase().includes(q)))
+    .filter((m) => !q || [m.name, m.sku, m.brand_name ?? '', m.barcode ?? ''].some((v) => v.toLowerCase().includes(q)))
     .map((m) => ({ ...m, already_added: m.already_added || added.has(m.name) }));
   return [200, paginate(rows, query)];
 });
