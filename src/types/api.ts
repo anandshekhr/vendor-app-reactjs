@@ -139,6 +139,20 @@ export interface StoreHour {
   is_open: boolean;
 }
 
+/** GET/POST /vendor/dashboard/api/store/open-status/ (accounts/shop_hours.open_state). */
+export interface ShopOpenStatus {
+  is_open_now: boolean;
+  is_accepting_orders: boolean;
+  /** The Open/Closed switch overrides the store hours until `override_until`. */
+  override: '' | 'open' | 'closed';
+  override_until: ISODateTime | null;
+  schedule_open_now: boolean;
+  has_hours: boolean;
+  next_opening: ISODateTime | null;
+  paused_for_dues: boolean;
+}
+export type ShopOpenAction = 'open' | 'close' | 'close_until_reopened';
+
 // ─── Dashboard ───────────────────────────────────────────────────────────────
 
 export interface DashboardStats {

@@ -1,6 +1,7 @@
 import { formatCurrency } from '@/utils/format';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowDownToLine, Clock, Landmark, Wallet } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowDownToLine, Clock, Landmark, Plus, Wallet } from 'lucide-react';
 import { Button, Card, CardHeader } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StatCard } from '@/components/layout/StatCard';
@@ -8,12 +9,14 @@ import { ErrorState } from '@/components/feedback/ErrorState';
 import { BackendGap } from '@/components/feedback/BackendGap';
 import { useGetBalanceBreakdownQuery, useGetWalletQuery } from './api';
 import { TransactionsTable } from './TransactionsTable';
+import { AddMoneyDialog } from './AddMoneyDialog';
 
 export function WalletPage() {
   const navigate = useNavigate();
   const breakdown = useGetBalanceBreakdownQuery();
   const wallet = useGetWalletQuery();
   const b = breakdown.data;
+  const [adding, setAdding] = useState(false);
   return (
     <>
       <PageHeader
@@ -26,12 +29,16 @@ export function WalletPage() {
                 Bank accounts
               </Button>
             </Link>
-            <Button leftIcon={<ArrowDownToLine className="h-4 w-4" />} onClick={() => navigate('/wallet/withdrawals?new=1')}>
+            <Button variant="outline" leftIcon={<ArrowDownToLine className="h-4 w-4" />} onClick={() => navigate('/wallet/withdrawals?new=1')}>
               Withdraw
+            </Button>
+            <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setAdding(true)}>
+              Add money
             </Button>
           </>
         }
       />
+      <AddMoneyDialog open={adding} onClose={() => setAdding(false)} />
       {breakdown.error ? (
         <ErrorState error={breakdown.error} onRetry={breakdown.refetch} />
       ) : (

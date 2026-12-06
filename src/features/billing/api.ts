@@ -9,7 +9,7 @@ export const billingApi = api.injectEndpoints({
     }),
     settleBilling: build.mutation<BillingState, void>({
       query: () => ({ url: '/vendor/dashboard/api/billing/settle/', method: 'POST' }),
-      invalidatesTags: ['Billing', 'Wallet', 'Shop', 'Dashboard', 'Notifications'],
+      invalidatesTags: ['Billing', 'Wallet', 'Shop', 'Dashboard', 'Notifications', 'OpenStatus'],
     }),
   }),
 });

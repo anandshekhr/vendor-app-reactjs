@@ -7,6 +7,7 @@
  */
 import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import { installMockAdapter } from '../client';
+import { MOCK_RAZORPAY_KEY } from '../../payments/razorpay';
 import type { ApplicantApplication } from '@/types/api';
 import { createMockDb, type MockDb } from './data';
 
@@ -130,13 +131,83 @@ on('PATCH', '/vendor/dashboard/api/store/profile/', ({ db, body }) => {
   if (!(body instanceof FormData) && body?.is_accepting_orders === true && db.billingPaused()) {
     return [400, { is_accepting_orders: ['Your shop is paused because subscription dues are overdue. Pay them under Subscription & billing and it reopens by itself.'] }];
   }
-  if (!(body instanceof FormData)) Object.assign(db.shop, body);
+  if (!(body instanceof FormData)) {
+    if (body && 'is_accepting_orders' in body) Object.assign(mockOverride(db), { override: '', until: null });
+    Object.assign(db.shop, body);
+  }
   return [200, { ...db.shop, paused_for_dues: db.billingPaused() }];
 });
 on('GET', '/vendor/dashboard/api/store/hours/', ({ db }) => [200, db.hours]);
 on('PUT', '/vendor/dashboard/api/store/hours/', ({ db, body }) => {
   db.hours = (body as any[]).map((r) => ({ day_of_week: r.day, opening_time: r.opening_time, closing_time: r.closing_time, is_open: r.is_open }));
   return [200, db.hours];
+});
+// Mirrors accounts/shop_hours.py: the Open/Closed switch overrides the store hours until their next change.
+type MockOverride = { override: '' | 'open' | 'closed'; until: Date | null };
+const mockOverrides = new WeakMap<MockDb, MockOverride>();
+function mockOverride(db: MockDb): MockOverride {
+  if (!mockOverrides.has(db)) mockOverrides.set(db, { override: '', until: null });
+  return mockOverrides.get(db)!;
+}
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+function mockHourFor(db: MockDb, d: Date) {
+  return db.hours.find((h) => h.day_of_week === (d.getDay() + 6) % 7 && h.is_open);
+}
+function mockScheduleOpen(db: MockDb, now: Date) {
+  const h = mockHourFor(db, now);
+  const m = now.getHours() * 60 + now.getMinutes();
+  return Boolean(h && m >= toMin(h.opening_time) && m < toMin(h.closing_time));
+}
+function mockNextOpening(db: MockDb, now: Date): Date | null {
+  for (let i = 0; i < 8; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+    const h = mockHourFor(db, d);
+    if (!h) continue;
+    const at = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, toMin(h.opening_time));
+    if (at > now) return at;
+  }
+  return null;
+}
+function mockOpenState(db: MockDb) {
+  const mockOpen = mockOverride(db);
+  const now = new Date();
+  if (mockOpen.until && mockOpen.until <= now) Object.assign(mockOpen, { override: '', until: null });
+  const scheduleOpen = mockScheduleOpen(db, now);
+  const hasHours = db.hours.length > 0;
+  const forced = mockOpen.override === 'open' ? true : mockOpen.override === 'closed' ? false : !hasHours || scheduleOpen;
+  const next = mockNextOpening(db, now);
+  return {
+    is_open_now: db.shop.is_accepting_orders && !db.billingPaused() && forced,
+    is_accepting_orders: db.shop.is_accepting_orders,
+    override: mockOpen.override,
+    override_until: mockOpen.override ? mockOpen.until?.toISOString() ?? null : null,
+    schedule_open_now: scheduleOpen,
+    has_hours: hasHours,
+    next_opening: next?.toISOString() ?? null,
+    paused_for_dues: db.billingPaused(),
+  };
+}
+on('GET', '/vendor/dashboard/api/store/open-status/', ({ db }) => [200, mockOpenState(db)]);
+on('POST', '/vendor/dashboard/api/store/open-status/', ({ db, body }) => {
+  const action = (body as { action?: string } | null)?.action;
+  const mockOpen = mockOverride(db);
+  const now = new Date();
+  const next = mockNextOpening(db, now);
+  if (action === 'open') {
+    if (db.billingPaused()) return [409, { detail: 'Your shop is paused because subscription dues are overdue. Pay them under Subscription & billing and it reopens by itself.' }];
+    db.shop.is_accepting_orders = true;
+    const outside = db.hours.length > 0 && !mockScheduleOpen(db, now);
+    Object.assign(mockOpen, outside ? { override: 'open', until: next ?? new Date(now.getTime() + 3650 * 86_400_000) } : { override: '', until: null });
+  } else if (action === 'close' && next && !db.billingPaused()) {
+    db.shop.is_accepting_orders = true;
+    Object.assign(mockOpen, { override: 'closed', until: next });
+  } else if (action === 'close' || action === 'close_until_reopened') {
+    db.shop.is_accepting_orders = false;
+    Object.assign(mockOpen, { override: '', until: null });
+  } else {
+    return [400, { action: ['Choose open, close or close_until_reopened.'] }];
+  }
+  return [200, mockOpenState(db)];
 });
 on('GET', '/vendor/dashboard/api/store/documents/', ({ db }) => [200, db.documents]);
 on('PATCH', '/vendor/dashboard/api/store/documents/', ({ db, body }) => {
@@ -317,6 +388,26 @@ on('POST', '/api/v2/shops/providers/:id/availability/', ({ db, params, body }) =
 on('GET', '/vendor/dashboard/api/wallet/', ({ db }) => [200, { wallet: { id: 1, balance: db.balance.toFixed(2) }, pending_payout: db.pendingWithdrawals().toFixed(2), transactions: db.transactions }]);
 // Like the server: ₹350 always stays in the wallet and can't be withdrawn.
 on('GET', '/api/v2/vendors/wallet/balance/', ({ db }) => [200, { balance: db.balance.toFixed(2), available_balance: db.withdrawable().toFixed(2), pending_withdrawals: db.pendingWithdrawals().toFixed(2), minimum_balance: '350.00' }]);
+// Mirrors wallet/recharge.py (start_recharge / complete_recharge). The mock has no Razorpay: its key tells the portal to skip the checkout.
+const mockRecharges = new Map<string, { amount: number; done: boolean }>();
+on('POST', '/api/v2/wallet/recharge/initiate/', ({ body }) => {
+  const raw = String((body as { amount?: unknown } | null)?.amount ?? '');
+  const amount = Number(raw);
+  if (!/^\d+(\.\d{1,2})?$/.test(raw) || amount < 10 || amount > 100000) return [400, { error: 'Add between ₹10 and ₹1,00,000 at a time.' }];
+  const order_id = `order_mock_${Date.now()}`;
+  mockRecharges.set(order_id, { amount, done: false });
+  return [200, { order_id, currency: 'INR', amount: Math.round(amount * 100), razorpay_key: MOCK_RAZORPAY_KEY }];
+});
+on('POST', '/api/v2/wallet/recharge/verify/', ({ db, body }) => {
+  const b = (body ?? {}) as { razorpay_order_id?: string; razorpay_payment_id?: string };
+  const r = b.razorpay_order_id ? mockRecharges.get(b.razorpay_order_id) : undefined;
+  if (!r) return [400, { error: 'Unknown recharge.' }];
+  if (!r.done) {
+    r.done = true;
+    db.recharge(r.amount, b.razorpay_payment_id ?? '');
+  }
+  return [200, { message: 'Wallet recharged successfully', balance: db.balance.toFixed(2) }];
+});
 on('GET', '/api/v2/wallet/transactions/', ({ db, query }) => [200, paginate(db.transactions, query)]);
 on('GET', '/api/v2/vendors/bank-accounts/', ({ db }) => [200, db.bankAccounts]);
 on('POST', '/vendor/dashboard/api/bank-accounts/', ({ db, body }) => [201, db.addBankAccount(body)]);

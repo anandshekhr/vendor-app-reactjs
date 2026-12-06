@@ -593,6 +593,13 @@ export function createMockDb() {
       };
     },
     billingPaused: () => billingPausedAt !== null,
+    /** Mirrors wallet/recharge.py: credit once, then (like the server's signal) pay any dues. */
+    recharge(amount: number, paymentId: string) {
+      balance += amount;
+      transactions.unshift({ id: Date.now(), transaction_type: 'credit', amount: amount.toFixed(2), description: 'Wallet recharge', timestamp: new Date().toISOString(), reference_id: paymentId, balance_after: balance.toFixed(2) });
+      const unpaid = billingCharges.filter((c) => c.status === 'failed' || c.status === 'pending');
+      if (unpaid.length && balance >= unpaid.reduce((s, c) => s + Number(c.amount), 0)) db.settleBilling();
+    },
     settleBilling(): [number, unknown] {
       const unpaid = billingCharges.filter((c) => c.status === 'failed' || c.status === 'pending');
       if (!unpaid.length) return [400, { detail: 'Nothing is due.' }];

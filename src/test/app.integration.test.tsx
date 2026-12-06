@@ -55,6 +55,20 @@ describe('wallet', () => {
     const table = await screen.findByRole('table');
     expect(within(table).getAllByText('Debit').length).toBeGreaterThan(0);
   });
+
+  it('adds money (mock mode skips Razorpay) and the available balance goes up', async () => {
+    const user = userEvent.setup();
+    renderApp('/wallet', { authenticated: true });
+    expect(await screen.findByText('₹10,100.50')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add money' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/^Amount \(₹\)/), '5');
+    expect(within(dialog).getByText(/Add between ₹10/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: '₹500.00' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Pay ₹500.00' }));
+    expect(await screen.findByText('₹500.00 added to your wallet')).toBeInTheDocument();
+    expect(await screen.findByText('₹10,600.50')).toBeInTheDocument();
+  });
 });
 
 describe('chat', () => {

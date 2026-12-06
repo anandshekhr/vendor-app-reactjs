@@ -334,6 +334,15 @@ export const HELP_TOPICS: HelpTopic[] = [
         a: ['₹350 always stays in your wallet to pay your subscription charges, so it can’t be withdrawn. Money you have already asked to withdraw is also set aside until it is paid out or rejected. Available = balance − requests in progress − ₹350.'],
       },
       {
+        id: 'add-money',
+        q: 'How do I add money to my wallet?',
+        a: [
+          'Wallet → Add money (also on Subscription & billing). Enter the amount (₹10 to ₹1,00,000 at a time) and pay with UPI, card or net banking. The money shows in your wallet as soon as the payment goes through, and any unpaid subscription charges are paid from it straight away.',
+          'If you close the payment window, nothing is taken. If money was taken but your wallet didn’t change, wait a few minutes: it is added automatically once the payment is confirmed.',
+        ],
+        links: [{ label: 'Wallet', to: '/wallet' }],
+      },
+      {
         id: 'withdraw-network',
         q: 'My withdrawal request didn’t confirm. Should I try again?',
         a: ['Yes — pressing Try again sends the same request, so it can never be paid twice.'],
@@ -363,7 +372,7 @@ export const HELP_TOPICS: HelpTopic[] = [
       {
         id: 'reopen-shop',
         q: 'My shop stopped taking orders because of dues. How do I reopen it?',
-        a: ['Open Subscription & billing and press Pay from wallet. As soon as all dues are paid, your shop reopens on its own.'],
+        a: ['Open Subscription & billing. If your wallet is short, press Add money first; then press Pay from wallet. As soon as all dues are paid, your shop reopens on its own.'],
         links: [{ label: 'Pay dues', to: '/billing' }],
       },
     ],
@@ -425,7 +434,10 @@ export const HELP_TOPICS: HelpTopic[] = [
       {
         id: 'shop-hours',
         q: 'How do I change my opening hours or pause orders?',
-        a: ['Business profile → Opening hours sets your weekly hours. Use the “Accepting orders” switch on the same page to pause or resume orders at any time.'],
+        a: [
+          'Business profile → Opening hours sets your weekly hours; your shop opens and closes by itself at those times.',
+          'The round Open / Closed switch at the top of every page overrides them. Opening outside your hours keeps the shop open until your next opening time, when the hours take over again. Closing asks how long: until your hours open it next, or until you open it again yourself.',
+        ],
         links: [{ label: 'Business profile', to: '/profile' }],
       },
       {

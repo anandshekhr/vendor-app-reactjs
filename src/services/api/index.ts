@@ -9,6 +9,7 @@ export const TAGS = [
   'PrintRateCards',
   'Me',
   'Shop',
+  'OpenStatus',
   'Billing',
   'Reports',
   'Notifications',
