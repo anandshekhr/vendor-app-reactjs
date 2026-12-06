@@ -16,6 +16,7 @@ import { DeliveryProgress } from '@/features/delivery/DeliveryProgress';
 import { DeliveryStatusCard } from '@/features/delivery/DeliveryStatusCard';
 import { useGetOrderFullQuery, useGetOrderQuery, useOrderActionMutation } from './api';
 import { allowedActions, type ActionSpec } from './transitions';
+import { SubscriptionBadge, SubscriptionOrderCard, actionableLine, isActionable } from './subscriptionOrder';
 import { useAppSelector } from '@/hooks/store';
 import { autoPrintAcceptedOrder } from '@/services/autoprint/autoPrint';
 import { orderSlip } from '@/services/autoprint/document';
@@ -48,6 +49,8 @@ export function OrderDetailPage() {
   }
 
   const actions = allowedActions(order.status);
+  // Subscription orders are made at 10 PM; the shop acts on them from its opening time on the delivery date.
+  const waiting = !isActionable(order.subscription);
   const v = orderView(order, full.data);
   const address = v.addressText;
 
@@ -75,6 +78,7 @@ export function OrderDetailPage() {
         title={
           <span className="flex items-center gap-3">
             Order #{order.id} <StatusBadge status={order.status} />
+            {order.subscription && <SubscriptionBadge sub={order.subscription} />}
           </span>
         }
         description={`Placed ${formatDateTime(order.created_at)}${order.external_id ? ` · Ref ${order.external_id}` : ''}${v.source === 'pos' ? ' · In-store POS sale' : ''}`}
@@ -104,7 +108,14 @@ export function OrderDetailPage() {
               </a>
             )}
             {actions.map((a) => (
-              <Button key={a.action} variant={a.tone} onClick={() => onActionClick(a)} loading={actionState.isLoading && actionState.originalArgs?.action === a.action}>
+              <Button
+                key={a.action}
+                variant={a.tone}
+                onClick={() => onActionClick(a)}
+                disabled={waiting}
+                title={waiting && order.subscription ? actionableLine(order.subscription) : undefined}
+                loading={actionState.isLoading && actionState.originalArgs?.action === a.action}
+              >
                 {a.label}
               </Button>
             ))}
@@ -222,6 +233,7 @@ export function OrderDetailPage() {
         </div>
 
         <div className="space-y-5">
+          {order.subscription && <SubscriptionOrderCard sub={order.subscription} />}
           <Card>
             <CardHeader title="Customer" />
             <CardBody className="space-y-3 text-sm">

@@ -32,7 +32,7 @@ test('service provider: service navigation, no product features', async ({ page 
 
 test('order lifecycle: accept a pending order', async ({ page }) => {
   await login(page);
-  await page.goto('/orders?status=created');
+  await page.goto('/orders?status=created&kind=regular'); // subscription orders wait for the opening time
   await page.getByRole('row').nth(1).click();
   await page.getByRole('button', { name: 'Accept order', exact: true }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'Accept order' }).click();

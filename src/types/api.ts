@@ -226,6 +226,24 @@ export interface DeliverySummary {
   updated_at?: ISODateTime;
 }
 
+/** Set on orders made from a customer's product subscription (made at 10 PM, paid from the wallet). */
+export interface OrderSubscriptionInfo {
+  subscription_id: number;
+  /** Date (YYYY-MM-DD) the customer gets this delivery. */
+  delivery_date: string;
+  /** The shop can accept / prepare it from this time (its opening time on the delivery date). */
+  actionable_from: ISODateTime;
+  actionable: boolean;
+  product_name: string;
+  pack_label: string;
+  sku: string;
+  quantity: number;
+  unit_price: Decimal;
+  amount: Decimal;
+  payment_status: 'paid' | 'refunded';
+  payment_method: 'wallet';
+}
+
 export interface OrderListItem {
   id: number;
   customer_name: string;
@@ -238,6 +256,7 @@ export interface OrderListItem {
   /** Present once the api-services vendor-portal update is deployed. */
   source?: 'online' | 'pos';
   delivery?: DeliverySummary;
+  subscription?: OrderSubscriptionInfo | null;
   created_at: ISODateTime;
 }
 
@@ -282,6 +301,7 @@ export interface OrderDetail extends ContactPrivacy {
   invoice_url?: string | null;
   platform_order_id?: number | null;
   delivery?: DeliverySummary;
+  subscription?: OrderSubscriptionInfo | null;
   accepted_at?: ISODateTime | null;
   ready_at?: ISODateTime | null;
   out_for_delivery_at?: ISODateTime | null;
@@ -329,6 +349,8 @@ export interface VendorOrderFull {
   created_at: ISODateTime;
   updated_at: ISODateTime;
   items?: VendorOrderItem[];
+  /** Mock data only: the subscription info the vendor-dashboard endpoints return. */
+  subscription?: OrderSubscriptionInfo | null;
 }
 
 export type OrderAction = 'accept' | 'reject' | 'mark_preparing' | 'mark_processing' | 'mark_ready' | 'cancel';

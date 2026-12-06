@@ -302,12 +302,16 @@ on('GET', '/vendor/dashboard/api/orders/', ({ db, query }) => {
   const rows = db.orders
     .filter((o) => status === 'all' || o.status === status)
     .filter((o) => !q || o.customer_name.toLowerCase().includes(q) || o.customer_phone.includes(q) || String(o.id) === q)
+    .filter((o) => { const kind = query.get('kind'); return !kind || (kind === 'subscription') === Boolean(o.subscription); })
     .map(db.orderListItem);
   return [200, paginate(rows, query)];
 });
 on('GET', '/vendor/dashboard/api/orders/poll/', ({ db, query }) => {
   const since = Number(query.get('since') ?? 0);
-  const rows = db.orders.filter((o) => o.id > since).map(db.orderListItem);
+  // Like the server: subscription orders are announced at opening time, not by the new-order poll.
+  const rows = db.orders
+    .filter((o) => o.id > since && !(o.subscription && Date.now() < new Date(o.subscription.actionable_from).getTime()))
+    .map(db.orderListItem);
   return [200, { orders: rows, latest_id: rows[0]?.id ?? since }];
 });
 on('GET', '/vendor/dashboard/api/orders/:id/', ({ db, params }) => {
