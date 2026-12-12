@@ -37,6 +37,7 @@ export const TAGS = [
   'Withdrawals',
   'Chat',
   'PosSales',
+  'PosTabs',
   'ShopQr',
 ] as const;
 

@@ -28,6 +28,7 @@ const ScannerPage = page(() => import('@/features/scanner/ScannerPage'), 'Scanne
 const PosPage = page(() => import('@/features/pos/PosPage'), 'PosPage');
 const PosSalesPage = page(() => import('@/features/pos/PosSalesPage'), 'PosSalesPage');
 const PosSaleDetailPage = page(() => import('@/features/pos/PosSaleDetailPage'), 'PosSaleDetailPage');
+const PosTabsPage = page(() => import('@/features/pos/PosTabsPage'), 'PosTabsPage');
 const SubscriptionsPage = page(() => import('@/features/subscriptions/SubscriptionsPage'), 'SubscriptionsPage');
 const CustomersPage = page(() => import('@/features/customers/CustomersPage'), 'CustomersPage');
 const CustomerDetailPage = page(() => import('@/features/customers/CustomerDetailPage'), 'CustomerDetailPage');
@@ -97,6 +98,7 @@ export const routes: RouteObject[] = [
       { path: 'pos', element: gated('pos', <PosPage />) },
       { path: 'pos/sales', element: gated('pos', <PosSalesPage />) },
       { path: 'pos/sales/:id', element: gated('pos', <PosSaleDetailPage />) },
+      { path: 'pos/tabs', element: gated('pos', <PosTabsPage />) },
 
       { path: 'services', element: gated('services', <ServicesPage />) },
       { path: 'services/new', element: gated('services', <ServiceFormPage />) },

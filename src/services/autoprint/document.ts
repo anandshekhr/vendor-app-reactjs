@@ -1,5 +1,5 @@
 import type { BusinessSnapshot } from '@/features/auth/businessCache';
-import type { ReceiptData } from '@/services/printing/Receipt';
+import { receiptReference, type ReceiptData } from '@/services/printing/Receipt';
 import type { BookingListItem, OrderDetail } from '@/types/api';
 import { formatDateTime } from '@/utils/format';
 
@@ -87,13 +87,14 @@ export function orderSlip(order: OrderDetail, business: BusinessSnapshot | null,
 /** Customer receipt for a POS sale (same content as the on-screen receipt). */
 export function receiptDocument(data: ReceiptData, business: BusinessSnapshot | null): PrintDocument {
   const provisional = data.orderId === null;
-  const ref = provisional ? `P-${(data.clientReference ?? '').slice(0, 8).toUpperCase()}` : `#${data.orderId}`;
+  const ref = receiptReference(data);
   const lines: PrintLine[] = [...header(business), { kind: 'rule' }];
   if (provisional) {
     lines.push({ kind: 'text', text: 'PROVISIONAL RECEIPT - PENDING SYNC', align: 'center', bold: true });
     lines.push({ kind: 'text', text: 'Not a tax invoice.', align: 'center' });
   }
   lines.push({ kind: 'pair', left: 'Receipt', right: ref });
+  if (data.billFor) lines.push({ kind: 'pair', left: 'Bill for', right: data.billFor });
   lines.push({ kind: 'pair', left: 'Date', right: formatDateTime(data.createdAt) });
   const customer = [data.customerName, data.customerPhone].filter(Boolean).join(' ');
   if (customer) lines.push({ kind: 'pair', left: 'Customer', right: customer });

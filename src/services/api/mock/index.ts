@@ -422,6 +422,11 @@ on('GET', '/api/v2/vendors/pos/lookup/', ({ db, query }) => {
 });
 on('POST', '/api/v2/vendors/pos/checkout/', ({ db, body, headers }) => db.posCheckout(body, headers['idempotency-key']));
 on('POST', '/api/v2/vendors/pos/orders/:id/payment/', ({ db, params }) => db.confirmPosPayment(Number(params.id)));
+on('GET', '/api/v2/vendors/pos/tabs/', ({ db, query }) => db.listPosTabs(query.get('status') || 'open'));
+on('POST', '/api/v2/vendors/pos/tabs/', ({ db, body }) => db.openPosTab(body));
+on('GET', '/api/v2/vendors/pos/tabs/:id/', ({ db, params }) => db.posTab(Number(params.id)));
+on('POST', '/api/v2/vendors/pos/tabs/:id/settle/', ({ db, params, body }) => db.settlePosTab(Number(params.id), body));
+on('POST', '/api/v2/vendors/pos/tabs/:id/cancel/', ({ db, params }) => db.cancelPosTab(Number(params.id)));
 
 // ─── Services / bookings / employees ───
 on('GET', '/vendor/dashboard/api/services/', ({ db, query }) => [200, paginate(db.shopServices.map((s) => ({ ...s, service_name: db.catalogName(s.service) })), query)]);

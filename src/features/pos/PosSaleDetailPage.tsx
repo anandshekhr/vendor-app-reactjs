@@ -83,7 +83,17 @@ export function PosSaleDetailPage() {
           </CardBody>
         </Card>
         <div className="space-y-3">
-          {o.source === 'pos' && !o.is_paid && (
+          {o.source === 'pos' && !o.is_paid && o.pos_tab_name && (
+            <Card>
+              <CardHeader title={`On ${o.pos_tab_name}'s tab`} description="This round is paid together with the rest of the tab when the tab is settled." />
+              <CardBody>
+                <Link to="/pos/tabs">
+                  <Button variant="outline">Go to open tabs</Button>
+                </Link>
+              </CardBody>
+            </Card>
+          )}
+          {o.source === 'pos' && !o.is_paid && !o.pos_tab_name && (
             <Card>
               <CardHeader title="Payment pending" description="This sale was recorded before the money was received." />
               <CardBody className="space-y-3">

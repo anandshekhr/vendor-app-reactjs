@@ -288,6 +288,9 @@ export interface OrderDetail extends ContactPrivacy {
   created_at: ISODateTime;
   delivered_at: ISODateTime | null;
   history: OrderHistoryEntry[];
+  /** POS tab (table/customer bill) this sale was added to. */
+  pos_tab?: number | null;
+  pos_tab_name?: string | null;
   // Added by the api-services vendor-portal update (shop-scoped). Optional so older servers still work.
   customer_address?: Record<string, unknown> | null;
   item_total?: Decimal;
@@ -336,6 +339,9 @@ export interface VendorOrderFull {
   status: VendorOrderStatus;
   status_display: string;
   source: 'online' | 'pos';
+  /** POS tab (table/customer bill) this sale was added to. */
+  pos_tab?: number | null;
+  pos_tab_name?: string | null;
   invoice_token: string;
   invoice_url?: string;
   is_paid: boolean;
@@ -578,6 +584,67 @@ export interface PosCheckoutRequest {
   payment_status?: 'paid' | 'pending';
   /** UPI transaction id / card slip number. */
   payment_reference?: string;
+  /** Add this sale to an open tab (table or customer). The server records it unpaid; the tab is paid when settled. */
+  tab_id?: number;
+}
+
+export type PosTabKind = 'table' | 'customer';
+export type PosTabStatus = 'open' | 'settled' | 'cancelled';
+
+/** A running bill for a table or a customer, paid once at the end (/api/v2/vendors/pos/tabs/). */
+export interface PosTab {
+  id: number;
+  kind: PosTabKind;
+  label: string;
+  /** "Table 4" for a table tab, the label for a customer tab. */
+  display_name: string;
+  customer_name: string;
+  customer_phone: string;
+  note: string;
+  status: PosTabStatus;
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+  last_activity: ISODateTime | null;
+  /** Rounds added to the tab (one POS sale each). */
+  order_count: number;
+  item_count: number;
+  total: Decimal;
+  amount_due: Decimal;
+  amount_paid: Decimal;
+  settled_at: ISODateTime | null;
+  payment_method: PosPaymentMethod | '';
+  payment_reference: string;
+  discount_amount: Decimal;
+}
+
+export interface PosTabLine {
+  product_id: number;
+  name: string;
+  quantity: number;
+  unit_price: Decimal;
+  line_total: Decimal;
+}
+
+export interface PosTabDetail extends PosTab {
+  orders: VendorOrderFull[];
+  /** The combined bill: the same product at the same price across rounds is one line. */
+  items: PosTabLine[];
+  item_total: Decimal;
+  round_discounts: Decimal;
+}
+
+export interface PosTabCreateRequest {
+  kind: PosTabKind;
+  label: string;
+  customer_name?: string;
+  customer_phone?: string;
+  note?: string;
+}
+
+export interface PosTabSettleRequest {
+  payment_method: PosPaymentMethod;
+  payment_reference?: string;
+  discount_amount?: string;
 }
 
 // ─── Services / bookings / employees ────────────────────────────────────────
