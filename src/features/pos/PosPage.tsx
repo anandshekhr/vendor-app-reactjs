@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  ClipboardList,
   CloudOff,
   History,
   ImageOff,
@@ -37,7 +38,8 @@ import { isValidIndianMobile, normalizeIndianMobile } from '@/utils/phone';
 import type { PosPaymentMethod, PosProduct } from '@/types/api';
 import { deductCachedStock, refreshCachedProduct, refreshCatalogue, findCachedByBarcode, searchCached } from '@/features/offline-sync/catalogue';
 import { BarcodeScanner } from '@/features/scanner/BarcodeScanner';
-import { useLazyPosLookupBarcodeQuery, usePosCheckoutMutation } from './api';
+import { useLazyPosLookupBarcodeQuery, usePosCheckoutMutation, usePosTabsQuery } from './api';
+import { OpenTabDialog } from './OpenTabDialog';
 import { cartCleared, customerChanged, estimateTotal, itemCount, lineRemoved, paymentMethodChanged, productAdded, quantitySet } from './posSlice';
 import { createOfflineSale, isCatalogueStale, isOfflinePaymentAllowed, OfflinePolicyError } from './offlineSale';
 
@@ -89,6 +91,13 @@ export function PosPage() {
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
   const [ambiguous, setAmbiguous] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
+  // Bill to: null = pay now; otherwise an open tab (table/customer) that is paid once, at the end.
+  const [params, setParams] = useSearchParams();
+  const [tabId, setTabId] = useState<number | null>(() => Number(params.get('tab')) || null);
+  const [newTabOpen, setNewTabOpen] = useState(false);
+  const tabsQuery = usePosTabsQuery(undefined, { skip: !online });
+  const openTabs = useMemo(() => tabsQuery.data ?? [], [tabsQuery.data]);
+  const selectedTab = online && tabId ? openTabs.find((t) => t.id === tabId) : undefined;
   const printer = usePrinterSettings();
   const [lookupBarcode] = useLazyPosLookupBarcodeQuery();
   const [checkout, checkoutState] = usePosCheckoutMutation();
@@ -111,7 +120,7 @@ export function PosPage() {
 
   const stale = isCatalogueStale(catalogueSyncedAt);
   const itemsTotal = estimateTotal(cart.lines);
-  const discountValue = online ? Math.max(0, Number(discount) || 0) : 0;
+  const discountValue = online && !selectedTab ? Math.max(0, Number(discount) || 0) : 0;
   const discountInvalid = discountValue > itemsTotal;
   const total = Math.max(0, itemsTotal - discountValue);
   const count = itemCount(cart.lines);
@@ -123,7 +132,24 @@ export function PosPage() {
   useEffect(() => {
     idempotencyKey.current = uuid();
     setAmbiguous(false);
-  }, [cart.lines, cart.paymentMethod, discount, payLater]);
+  }, [cart.lines, cart.paymentMethod, discount, payLater, tabId]);
+
+  // When the tab was chosen; only a tab list fetched after that can say the tab is gone (a new tab isn't listed yet).
+  const tabChosenAt = useRef(0);
+  const chooseTab = useCallback(
+    (id: number | null) => {
+      tabChosenAt.current = Date.now();
+      setTabId(id);
+      setParams(id ? { tab: String(id) } : {}, { replace: true });
+    },
+    [setParams],
+  );
+
+  // The chosen tab was settled or cancelled elsewhere: fall back to paying now.
+  useEffect(() => {
+    const fresh = !tabsQuery.isFetching && (tabsQuery.fulfilledTimeStamp ?? 0) > tabChosenAt.current;
+    if (tabId && tabsQuery.isSuccess && fresh && !openTabs.some((t) => t.id === tabId)) chooseTab(null);
+  }, [tabId, tabsQuery.isSuccess, tabsQuery.isFetching, tabsQuery.fulfilledTimeStamp, openTabs, chooseTab]);
 
   useEffect(() => {
     setPaymentConfirmed(false);
@@ -200,6 +226,34 @@ export function PosPage() {
       if (!navigator.onLine) toast.info(`Added from offline catalogue`, cached.name);
     } else {
       toast.error(`Barcode ${code} not found`, navigator.onLine ? undefined : 'Not in the offline catalogue.');
+    }
+  };
+
+  const addToTab = async () => {
+    if (!selectedTab) return;
+    try {
+      const order = await checkout({
+        request: {
+          items: cart.lines.map((l) => ({ product_id: l.product.id, quantity: l.quantity })),
+          // Recorded unpaid on the tab; the real method is taken when the tab is settled.
+          payment_method: 'cash',
+          payment_status: 'pending',
+          customer_name: '',
+          customer_phone: '',
+          client_reference: idempotencyKey.current,
+          tab_id: selectedTab.id,
+        },
+        idempotencyKey: idempotencyKey.current,
+      }).unwrap();
+      await deductCachedStock(cart.lines.map((l) => ({ productId: l.product.id, quantity: l.quantity }))).catch(() => undefined);
+      toast.success(`Added ${formatCurrency(order.total_amount)} to ${selectedTab.display_name}`, 'Settle the tab from Open tabs when the customer pays.');
+      dispatch(cartCleared());
+      chooseTab(null);
+      setCartOpen(false);
+    } catch (err) {
+      const e = isApiError(err) ? err : null;
+      if (e && (e.isAmbiguous || e.status === null || (e.status ?? 0) >= 500)) setAmbiguous(true);
+      else toast.error('Could not add to the tab', err);
     }
   };
 
@@ -288,8 +342,9 @@ export function PosPage() {
     }
   };
 
-  const canCheckout =
-    cart.lines.length > 0 && !phoneInvalid && !offlineMethodBlocked && !discountInvalid && (!methodNeedsConfirmation || paymentConfirmed || payLater || !online);
+  const canCheckout = selectedTab
+    ? cart.lines.length > 0
+    : cart.lines.length > 0 && !phoneInvalid && !offlineMethodBlocked && !discountInvalid && (!methodNeedsConfirmation || paymentConfirmed || payLater || !online);
 
   const cartPanel = (
     <div className="flex h-full flex-col">
@@ -351,55 +406,82 @@ export function PosPage() {
         )}
       </div>
       <div className="space-y-3 border-t border-line p-4">
-        <div className="grid grid-cols-2 gap-2">
-          <Input aria-label="Customer name" placeholder="Customer name (optional)" value={cart.customerName} onChange={(e) => dispatch(customerChanged({ name: e.target.value }))} maxLength={100} />
-          <Input
-            aria-label="Customer phone"
-            aria-invalid={phoneInvalid || undefined}
-            placeholder="Phone (optional)"
-            inputMode="tel"
-            value={cart.customerPhone}
-            onChange={(e) => dispatch(customerChanged({ phone: e.target.value }))}
-          />
-        </div>
-        {phoneInvalid && <p className="text-xs text-red-600">Enter a valid 10-digit mobile number or leave it blank.</p>}
-        {!cart.customerName && !cart.customerPhone && (
-          <p className="flex items-center gap-1 text-xs text-ink-subtle">
-            <UserRound className="h-3 w-3" /> Walk-in customer
-          </p>
-        )}
-        <Field label="Payment method">
-          <Select value={cart.paymentMethod} onChange={(e) => dispatch(paymentMethodChanged(e.target.value as PosPaymentMethod))}>
-            {PAYMENT_METHODS.map((m) => (
-              <option key={m.value} value={m.value} disabled={!online && !isOfflinePaymentAllowed(m.value)}>
-                {m.label}
-                {!online && !isOfflinePaymentAllowed(m.value) ? ' (online only)' : ''}
+        <Field label="Bill to" hint={online ? undefined : 'Tabs need an internet connection.'}>
+          <Select
+            value={selectedTab ? String(selectedTab.id) : ''}
+            disabled={!online}
+            onChange={(e) => {
+              if (e.target.value === 'new') return setNewTabOpen(true);
+              chooseTab(Number(e.target.value) || null);
+            }}
+          >
+            <option value="">Pay now</option>
+            {openTabs.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.display_name} · open tab · {formatCurrency(t.amount_due)} due
               </option>
             ))}
+            <option value="new">+ New tab (table or customer)…</option>
           </Select>
         </Field>
-        {online && cart.lines.length > 0 && (
-          <div className="space-y-2">
-            {methodNeedsConfirmation && !payLater && (
-              <label className="flex items-start gap-2 rounded-md bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-900/20 dark:text-amber-200">
-                <Checkbox checked={paymentConfirmed} onChange={(e) => setPaymentConfirmed(e.target.checked)} className="mt-0.5" />
-                I have seen {formatCurrency(total)} received on the {cart.paymentMethod.toUpperCase()} terminal/app.
-              </label>
-            )}
-            <label className="flex items-center gap-2 text-xs text-ink-muted">
-              <Checkbox checked={payLater} onChange={(e) => setPayLater(e.target.checked)} />
-              Not paid yet — record as payment pending (mark paid later from the sale)
-            </label>
-            {methodNeedsConfirmation && (
+        {selectedTab ? (
+          <p className="rounded-md bg-brand-50 p-2 text-xs text-brand-800 dark:bg-brand-900/30 dark:text-brand-100">
+            These items go on <strong>{selectedTab.display_name}</strong>'s tab ({selectedTab.order_count} round{selectedTab.order_count === 1 ? '' : 's'} so far,{' '}
+            {formatCurrency(selectedTab.amount_due)} due). Stock is taken now; payment is collected when the tab is settled.
+          </p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              <Input aria-label="Customer name" placeholder="Customer name (optional)" value={cart.customerName} onChange={(e) => dispatch(customerChanged({ name: e.target.value }))} maxLength={100} />
               <Input
-                aria-label="Payment reference"
-                placeholder={cart.paymentMethod === 'upi' ? 'UPI transaction ID (optional)' : 'Card slip number (optional)'}
-                value={paymentReference}
-                onChange={(e) => setPaymentReference(e.target.value)}
-                maxLength={200}
+                aria-label="Customer phone"
+                aria-invalid={phoneInvalid || undefined}
+                placeholder="Phone (optional)"
+                inputMode="tel"
+                value={cart.customerPhone}
+                onChange={(e) => dispatch(customerChanged({ phone: e.target.value }))}
               />
+            </div>
+            {phoneInvalid && <p className="text-xs text-red-600">Enter a valid 10-digit mobile number or leave it blank.</p>}
+            {!cart.customerName && !cart.customerPhone && (
+              <p className="flex items-center gap-1 text-xs text-ink-subtle">
+                <UserRound className="h-3 w-3" /> Walk-in customer
+              </p>
             )}
-          </div>
+            <Field label="Payment method">
+              <Select value={cart.paymentMethod} onChange={(e) => dispatch(paymentMethodChanged(e.target.value as PosPaymentMethod))}>
+                {PAYMENT_METHODS.map((m) => (
+                  <option key={m.value} value={m.value} disabled={!online && !isOfflinePaymentAllowed(m.value)}>
+                    {m.label}
+                    {!online && !isOfflinePaymentAllowed(m.value) ? ' (online only)' : ''}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {online && cart.lines.length > 0 && (
+              <div className="space-y-2">
+                {methodNeedsConfirmation && !payLater && (
+                  <label className="flex items-start gap-2 rounded-md bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-900/20 dark:text-amber-200">
+                    <Checkbox checked={paymentConfirmed} onChange={(e) => setPaymentConfirmed(e.target.checked)} className="mt-0.5" />
+                    I have seen {formatCurrency(total)} received on the {cart.paymentMethod.toUpperCase()} terminal/app.
+                  </label>
+                )}
+                <label className="flex items-center gap-2 text-xs text-ink-muted">
+                  <Checkbox checked={payLater} onChange={(e) => setPayLater(e.target.checked)} />
+                  Not paid yet — record as payment pending (mark paid later from the sale)
+                </label>
+                {methodNeedsConfirmation && (
+                  <Input
+                    aria-label="Payment reference"
+                    placeholder={cart.paymentMethod === 'upi' ? 'UPI transaction ID (optional)' : 'Card slip number (optional)'}
+                    value={paymentReference}
+                    onChange={(e) => setPaymentReference(e.target.value)}
+                    maxLength={200}
+                  />
+                )}
+              </div>
+            )}
+          </>
         )}
         <dl className="space-y-1 text-sm">
           <div className="flex justify-between text-ink-muted">
@@ -409,7 +491,9 @@ export function PosPage() {
           <div className="flex items-center justify-between gap-3 text-ink-muted">
             <dt>Discount (₹)</dt>
             <dd>
-              {online ? (
+              {selectedTab ? (
+                <span className="text-xs">When settling</span>
+              ) : online ? (
                 <Input
                   // The cart renders twice (desktop panel + mobile drawer), so no shared id/htmlFor here.
                   aria-label="Discount (₹)"
@@ -449,7 +533,11 @@ export function PosPage() {
               before trying again, to avoid a duplicate sale.
             </div>
           ))}
-        {online ? (
+        {selectedTab ? (
+          <Button size="lg" className="w-full" disabled={!canCheckout} loading={checkoutState.isLoading} onClick={addToTab} leftIcon={<ClipboardList className="h-4 w-4" />}>
+            {ambiguous ? 'Retry adding to tab' : `Add to ${selectedTab.display_name} · ${formatCurrency(total)}`}
+          </Button>
+        ) : online ? (
           <Button size="lg" className="w-full" disabled={!canCheckout} loading={checkoutState.isLoading} onClick={completeOnline}>
             {ambiguous ? (config.posServerIdempotency ? 'Retry checkout' : 'Retry checkout anyway') : `Charge ${formatCurrency(total)}`}
           </Button>
@@ -473,6 +561,11 @@ export function PosPage() {
                 <Badge tone="warning">{pendingOffline} offline sale(s) pending</Badge>
               </Link>
             )}
+            <Link to="/pos/tabs">
+              <Button variant="outline" size="sm" leftIcon={<ClipboardList className="h-3.5 w-3.5" />}>
+                Open tabs{openTabs.length ? ` (${openTabs.length})` : ''}
+              </Button>
+            </Link>
             <Link to="/pos/sales">
               <Button variant="outline" size="sm" leftIcon={<History className="h-3.5 w-3.5" />}>
                 Sales
@@ -530,12 +623,21 @@ export function PosPage() {
 
       <div className="sticky bottom-0 border-t border-line bg-surface p-3 lg:hidden">
         <Button size="lg" className="w-full" onClick={() => setCartOpen(true)} leftIcon={<ShoppingCart className="h-4 w-4" />}>
-          View cart · {count} · {formatCurrency(total)}
+          {selectedTab ? selectedTab.display_name : 'View cart'} · {count} · {formatCurrency(total)}
         </Button>
       </div>
       <Dialog open={cartOpen} onClose={() => setCartOpen(false)} title="Cart" size="md">
         <div className="-mx-5 -my-4">{cartPanel}</div>
       </Dialog>
+
+      <OpenTabDialog
+        open={newTabOpen}
+        onClose={() => setNewTabOpen(false)}
+        onOpened={(id) => {
+          setNewTabOpen(false);
+          chooseTab(id);
+        }}
+      />
 
       <Dialog
         open={Boolean(receipt)}

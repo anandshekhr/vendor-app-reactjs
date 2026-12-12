@@ -1,5 +1,5 @@
 import { api } from '@/services/api';
-import type { PosCheckoutRequest, PosProduct, VendorOrderFull } from '@/types/api';
+import type { PosCheckoutRequest, PosProduct, PosTab, PosTabCreateRequest, PosTabDetail, PosTabSettleRequest, PosTabStatus, VendorOrderFull } from '@/types/api';
 
 // POS is served by api-services (/api/v2/vendors/pos/*). `target: 'vendor'` resolves to the same origin unless
 // VITE_VENDOR_API_BASE_URL points it at a separate deployment.
@@ -21,7 +21,14 @@ export const posApi = api.injectEndpoints({
         // The server dedupes by this key: a retry returns the original sale instead of selling twice.
         headers: { 'Idempotency-Key': idempotencyKey },
       }),
-      invalidatesTags: ['Stock', 'StockMovements', 'Dashboard', { type: 'Products', id: 'LIST' }, { type: 'PosSales', id: 'LIST' }],
+      invalidatesTags: (_r, _e, { request }) => [
+        'Stock',
+        'StockMovements',
+        'Dashboard',
+        { type: 'Products', id: 'LIST' },
+        { type: 'PosSales', id: 'LIST' },
+        ...(request.tab_id ? [{ type: 'PosTabs' as const, id: 'LIST' }, { type: 'PosTabs' as const, id: request.tab_id }] : []),
+      ],
     }),
     /** Mark a sale recorded as payment pending as paid. */
     posConfirmPayment: build.mutation<VendorOrderFull, { orderId: number; paymentReference?: string }>({
@@ -33,7 +40,32 @@ export const posApi = api.injectEndpoints({
       }),
       invalidatesTags: (_r, _e, { orderId }) => [{ type: 'PosSales', id: 'LIST' }, { type: 'Order', id: orderId }, 'Dashboard'],
     }),
+    /** Tabs: a running bill per table or customer, settled (paid) once at the end. Open tabs by default. */
+    posTabs: build.query<PosTab[], PosTabStatus | void>({
+      query: (status) => ({ url: '/api/v2/vendors/pos/tabs/', params: { status: status || 'open' }, target: 'vendor' }),
+      providesTags: (r) => [{ type: 'PosTabs', id: 'LIST' }, ...(r ?? []).map((t) => ({ type: 'PosTabs' as const, id: t.id }))],
+    }),
+    posTab: build.query<PosTabDetail, number>({
+      query: (id) => ({ url: `/api/v2/vendors/pos/tabs/${id}/`, target: 'vendor' }),
+      providesTags: (_r, _e, id) => [{ type: 'PosTabs', id }],
+    }),
+    /** 409 with `{code: 'tab_exists', tab_id}` when that table/customer already has an open tab. */
+    posOpenTab: build.mutation<PosTabDetail, PosTabCreateRequest>({
+      query: (data) => ({ url: '/api/v2/vendors/pos/tabs/', method: 'POST', data, target: 'vendor' }),
+      invalidatesTags: [{ type: 'PosTabs', id: 'LIST' }],
+    }),
+    posSettleTab: build.mutation<PosTabDetail, { id: number } & PosTabSettleRequest>({
+      query: ({ id, ...data }) => ({ url: `/api/v2/vendors/pos/tabs/${id}/settle/`, method: 'POST', data, target: 'vendor' }),
+      invalidatesTags: (_r, _e, { id }) => [{ type: 'PosTabs', id: 'LIST' }, { type: 'PosTabs', id }, { type: 'PosSales', id: 'LIST' }, 'Dashboard'],
+    }),
+    /** Only an empty tab can be cancelled. */
+    posCancelTab: build.mutation<PosTabDetail, number>({
+      query: (id) => ({ url: `/api/v2/vendors/pos/tabs/${id}/cancel/`, method: 'POST', target: 'vendor' }),
+      invalidatesTags: (_r, _e, id) => [{ type: 'PosTabs', id: 'LIST' }, { type: 'PosTabs', id }],
+    }),
   }),
 });
+
+export const { usePosTabsQuery, usePosTabQuery, usePosOpenTabMutation, usePosSettleTabMutation, usePosCancelTabMutation } = posApi;
 
 export const { useLazyPosLookupBarcodeQuery, usePosSearchQuery, usePosCheckoutMutation, usePosConfirmPaymentMutation } = posApi;
