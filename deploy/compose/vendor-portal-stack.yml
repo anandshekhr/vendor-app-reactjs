@@ -25,6 +25,7 @@ services:
         VITE_SUPPORT_WHATSAPP: ${VITE_SUPPORT_WHATSAPP:-}
         VITE_SUPPORT_EMAIL: ${VITE_SUPPORT_EMAIL:-}
         VITE_SUPPORT_HOURS: ${VITE_SUPPORT_HOURS:-}
+        VITE_PRINT_AGENT_URL: ${VITE_PRINT_AGENT_URL:-}
         GIT_COMMIT: ${GIT_COMMIT:-unknown}
     # Jenkins names each build tnbs-vendor-portal:staging-<version> and keeps the newest five, so
     # ACTION=rollback can start an earlier one without rebuilding.

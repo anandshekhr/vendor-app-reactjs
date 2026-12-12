@@ -41,6 +41,8 @@ export const config = {
     email: (env.VITE_SUPPORT_EMAIL ?? '').trim(),
     hours: (env.VITE_SUPPORT_HOURS ?? '').trim(),
   },
+  /** Download link for the TNBS Print Agent (TNBSPrintAgent.exe); empty hides the download button. */
+  printAgentUrl: (env.VITE_PRINT_AGENT_URL ?? '').trim(),
 } as const;
 
 export type AppConfig = typeof config;

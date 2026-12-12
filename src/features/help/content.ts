@@ -288,7 +288,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         id: 'auto-print-orders',
         q: 'Can printing orders print by themselves when I accept them?',
         a: [
-          'Yes, with the TNBS Print Agent on a Windows PC connected to your printer. Go to Printing orders → Prices & settings → Printers, add your printer, press Pair agent and type the code into the agent. Then tick “Print accepted orders automatically”. Ask the TheNearByShop team for the agent installer.',
+          'Yes, with the TNBS Print Agent on a Windows PC connected to your printer. Go to Printing orders → Prices & settings → Printers, add your printer, press Pair agent. On the PC, download the print agent from that dialog (or ask the TheNearByShop team), double-click TNBSPrintAgent.exe, choose the printer, type the code and press Pair and start; it then runs by itself whenever the PC is signed in. Press Print test page to check, then tick “Print accepted orders automatically”.',
           'From then on, each delivery or pickup order prints as soon as it’s accepted (by you, or automatically if auto-accept is on). PDF and image files print; Word and other files, or colour/double-sided pages your printer can’t do, you print by hand. Check the prints, then mark the order ready as usual.',
           'If the printer jams or runs out of paper, you get a notification and the order waits: fix the printer and press Send again on the print job. Nothing is printed twice: if you print a document by hand and mark it printed first, the printer skips it.',
         ],
