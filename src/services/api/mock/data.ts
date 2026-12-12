@@ -290,6 +290,46 @@ export function createMockDb() {
     return m;
   };
   const posKeys = new Map<string, number>();
+  // POS tabs: a running bill per table or customer (mirrors api-services /api/v2/vendors/pos/tabs/).
+  type MockTab = { id: number; kind: 'table' | 'customer'; label: string; customer_name: string; customer_phone: string; note: string; status: 'open' | 'settled' | 'cancelled'; created_at: string; updated_at: string; settled_at: string | null; payment_method: string; payment_reference: string; discount_amount: string };
+  const posTabs: MockTab[] = [];
+  const tabName = (t: MockTab) => (t.kind === 'table' && !t.label.toLowerCase().startsWith('table') ? `Table ${t.label}` : t.label);
+  const tabKey = (label: string) => label.split(/\s+/).filter(Boolean).join(' ').toLowerCase();
+  const tabSummary = (t: MockTab) => {
+    const rounds = orders.filter((o) => o.pos_tab === t.id);
+    const sum = (xs: VendorOrderFull[]) => xs.reduce((s, o) => s + Number(o.total_amount), 0);
+    const total = sum(rounds);
+    const paid = sum(rounds.filter((o) => o.is_paid));
+    return {
+      ...t,
+      display_name: tabName(t),
+      order_count: rounds.length,
+      item_count: rounds.reduce((s, o) => s + (o.items ?? []).reduce((n, i) => n + i.quantity, 0), 0),
+      last_activity: rounds[0]?.created_at ?? null,
+      total: total.toFixed(2),
+      amount_paid: paid.toFixed(2),
+      amount_due: (total - paid).toFixed(2),
+    };
+  };
+  const tabDetail = (t: MockTab) => {
+    const rounds = orders.filter((o) => o.pos_tab === t.id).slice().reverse();
+    const lines = new Map<string, { product_id: number | null; name: string; quantity: number; unit_price: string | number; line_total: number }>();
+    for (const o of rounds)
+      for (const i of o.items ?? []) {
+        const k = `${i.product}:${i.unit_price}`;
+        const line = lines.get(k) ?? { product_id: i.product, name: String(i.product_snapshot?.name ?? `#${i.product}`), quantity: 0, unit_price: i.unit_price, line_total: 0 };
+        line.quantity += i.quantity;
+        line.line_total += Number(i.unit_price) * i.quantity;
+        lines.set(k, line);
+      }
+    return {
+      ...tabSummary(t),
+      orders: rounds,
+      items: [...lines.values()].map((l) => ({ ...l, line_total: l.line_total.toFixed(2) })),
+      item_total: rounds.reduce((s, o) => s + Number(o.item_total ?? 0), 0).toFixed(2),
+      round_discounts: rounds.reduce((s, o) => s + Number(o.discount_amount ?? 0), 0).toFixed(2),
+    };
+  };
   const withdrawalKeys = new Map<string, number>();
 
   const serverNotifications: ServerNotification[] = [
@@ -857,6 +897,9 @@ export function createMockDb() {
         const existing = orders.find((o) => o.id === posKeys.get(ref));
         if (existing) return [200, { ...existing, replayed: true }];
       }
+      const tab = body.tab_id ? posTabs.find((t) => t.id === body.tab_id) : undefined;
+      if (body.tab_id && !tab) return [400, { tab_id: ['Unknown tab.'] }];
+      if (tab && tab.status !== 'open') return [400, { tab_id: [`The tab "${tabName(tab)}" is already ${tab.status}.`] }];
       const qty = new Map<number, number>();
       for (const it of body.items) qty.set(it.product_id, (qty.get(it.product_id) ?? 0) + it.quantity);
       for (const [id, q] of qty) {
@@ -882,8 +925,8 @@ export function createMockDb() {
         vendor: 1,
         shop: 1,
         external_id: null,
-        customer_name: body.customer_name ?? '',
-        customer_phone: body.customer_phone ?? '',
+        customer_name: body.customer_name || (tab ? tab.customer_name || tabName(tab) : ''),
+        customer_phone: body.customer_phone || tab?.customer_phone || '',
         customer_address: null,
         item_total: itemTotal.toFixed(2),
         discount_amount: discount.toFixed(2),
@@ -894,7 +937,9 @@ export function createMockDb() {
         source: 'pos',
         invoice_token: crypto.randomUUID(),
         invoice_url: undefined,
-        is_paid: body.payment_status !== 'pending',
+        is_paid: body.payment_status !== 'pending' && !tab,
+        pos_tab: tab?.id ?? null,
+        pos_tab_name: tab ? tabName(tab) : null,
         accepted_at: null,
         rejected_at: null,
         ready_at: null,
@@ -909,6 +954,67 @@ export function createMockDb() {
       orders.unshift(order);
       if (ref) posKeys.set(ref, order.id);
       return [201, { ...order, replayed: false }];
+    },
+    listPosTabs(status = 'open'): [number, unknown] {
+      const tabs = posTabs.filter((t) => t.status === status);
+      return [200, (status === 'open' ? tabs : tabs.slice().reverse().slice(0, 50)).map(tabSummary)];
+    },
+    openPosTab(body: any): [number, unknown] {
+      const label = String(body?.label ?? '').split(/\s+/).filter(Boolean).join(' ');
+      if (!label) return [400, { label: ['Enter a table number or a customer name.'] }];
+      const existing = posTabs.find((t) => t.status === 'open' && tabKey(t.label) === tabKey(label));
+      if (existing) return [409, { detail: `"${tabName(existing)}" already has an open tab.`, code: 'tab_exists', tab_id: existing.id }];
+      const at = new Date().toISOString();
+      const tab: MockTab = {
+        id: posTabs.length + 1,
+        kind: body.kind === 'customer' ? 'customer' : 'table',
+        label,
+        customer_name: body.customer_name ?? '',
+        customer_phone: body.customer_phone ?? '',
+        note: body.note ?? '',
+        status: 'open',
+        created_at: at,
+        updated_at: at,
+        settled_at: null,
+        payment_method: '',
+        payment_reference: '',
+        discount_amount: '0.00',
+      };
+      posTabs.push(tab);
+      return [201, tabDetail(tab)];
+    },
+    posTab(id: number): [number, unknown] {
+      const t = posTabs.find((x) => x.id === id);
+      return t ? [200, tabDetail(t)] : [404, { detail: 'Not found.' }];
+    },
+    settlePosTab(id: number, body: any): [number, unknown] {
+      const t = posTabs.find((x) => x.id === id);
+      if (!t) return [404, { detail: 'Not found.' }];
+      if (t.status === 'settled') return [200, tabDetail(t)];
+      if (t.status === 'cancelled') return [409, { detail: 'This tab was cancelled.' }];
+      const unpaid = orders.filter((o) => o.pos_tab === id && !o.is_paid);
+      if (!orders.some((o) => o.pos_tab === id)) return [400, { detail: 'Nothing has been added to this tab. Cancel it instead.' }];
+      const due = Math.round(unpaid.reduce((s, o) => s + Number(o.total_amount), 0) * 100);
+      let left = Math.round(Number(body?.discount_amount ?? 0) * 100);
+      if (left > due) return [400, { discount_amount: ['The discount cannot be more than the amount due.'] }];
+      const totalDiscount = left;
+      unpaid.forEach((o, i) => {
+        const share = i === unpaid.length - 1 ? left : Math.min(left, Math.round((totalDiscount * Math.round(Number(o.total_amount) * 100)) / (due || 1)));
+        left -= share;
+        o.discount_amount = (Number(o.discount_amount ?? 0) + share / 100).toFixed(2);
+        o.total_amount = (Number(o.total_amount) - share / 100).toFixed(2);
+        o.is_paid = true;
+      });
+      Object.assign(t, { status: 'settled', settled_at: new Date().toISOString(), payment_method: body.payment_method, payment_reference: body.payment_reference ?? '', discount_amount: (totalDiscount / 100).toFixed(2) });
+      return [200, tabDetail(t)];
+    },
+    cancelPosTab(id: number): [number, unknown] {
+      const t = posTabs.find((x) => x.id === id);
+      if (!t) return [404, { detail: 'Not found.' }];
+      if (t.status === 'settled') return [409, { detail: 'This tab is already settled.' }];
+      if (orders.some((o) => o.pos_tab === id)) return [400, { detail: 'Items were added to this tab. Settle it to close it.' }];
+      t.status = 'cancelled';
+      return [200, tabDetail(t)];
     },
     confirmPosPayment(id: number): [number, unknown] {
       const o = orders.find((x) => x.id === id && x.source === 'pos');

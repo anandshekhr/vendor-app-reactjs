@@ -40,7 +40,19 @@ function ServerSales() {
           { key: 'time', header: 'Date & time', cell: (o) => formatDateTime(o.created_at) },
           { key: 'customer', header: 'Customer', cell: (o) => o.customer_name || 'Walk-in', hideOnMobile: true },
           { key: 'total', header: 'Total', align: 'right', cell: (o) => formatCurrency(o.total_amount) },
-          { key: 'paid', header: 'Payment', cell: (o) => (o.is_paid ? <Badge tone="success">Paid</Badge> : <Badge tone="warning">Payment pending</Badge>), hideOnMobile: true },
+          {
+            key: 'paid',
+            header: 'Payment',
+            cell: (o) =>
+              o.is_paid ? (
+                <Badge tone="success">Paid{o.pos_tab_name ? ` · ${o.pos_tab_name}` : ''}</Badge>
+              ) : o.pos_tab_name ? (
+                <Badge tone="info">On tab · {o.pos_tab_name}</Badge>
+              ) : (
+                <Badge tone="warning">Payment pending</Badge>
+              ),
+            hideOnMobile: true,
+          },
         ]}
       />
       {data && <Pagination page={page} count={data.count} hasNext={Boolean(data.next)} onPageChange={setPage} />}
