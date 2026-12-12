@@ -126,9 +126,10 @@ global environment: `VITE_SUPPORT_PHONE`, `VITE_SUPPORT_WHATSAPP`, `VITE_SUPPORT
 **Printing orders → Prices & settings → Printers** adds shop printers that the TNBS Print Agent (a Windows
 program, `tools/print-agent` in api-services) drives. **Pair agent** shows a one-time code (15 minutes) and
 the on-PC steps: download `TNBSPrintAgent.exe`, double-click it, choose the printer, type the code, *Pair and
-start*. The download button links to `VITE_PRINT_AGENT_URL` (Jenkins global environment, passed into the build
-by the compose files); when unset the portal tells vendors to ask the TheNearByShop team. The exe is built by
-api-services' *Print agent exe* GitHub Actions workflow.
+start*. The download button links to the newest build the API publishes (`GET /api/v1/print-shop/agent/latest/`; staff
+upload builds in Django admin → *Print agent releases*, see api-services `tools/print-agent/README.md`). Setting
+`VITE_PRINT_AGENT_URL` (Jenkins global environment, passed into the build by the compose files) overrides that link.
+With neither, the portal tells vendors to ask the TheNearByShop team.
 
 ## Printer setup and auto-print
 

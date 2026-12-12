@@ -10,6 +10,7 @@ import type { PrintStation, PrintStationInput } from '@/types/api';
 import {
   useDeletePrintStationMutation,
   useListPrintStationsQuery,
+  usePrintAgentReleaseQuery,
   useSavePrintStationMutation,
   useStationPairingCodeMutation,
   useUnpairPrintStationMutation,
@@ -19,18 +20,24 @@ import { stationSummary } from './printOrderView';
 const SIZES = ['A4', 'A3', 'A5', 'LEGAL', 'LETTER'] as const;
 const EMPTY: PrintStationInput = { name: '', supports_color: false, supports_duplex: false, paper_sizes: ['A4'], is_active: true, auto_print_orders: false };
 
-/** Download button for TNBSPrintAgent.exe, or who to ask when the build has no download link. */
-export function PrintAgentDownload({ url = config.printAgentUrl }: { url?: string }) {
-  if (!url) return <span>Ask the TheNearByShop team for the print agent (TNBSPrintAgent.exe).</span>;
+/**
+ * Download button for TNBSPrintAgent.exe: the build's VITE_PRINT_AGENT_URL if set, else the newest release the API
+ * publishes (agent/latest/), else who to ask.
+ */
+export function PrintAgentDownload({ url }: { url?: string }) {
+  const override = url ?? config.printAgentUrl;
+  const { data: release } = usePrintAgentReleaseQuery(undefined, { skip: Boolean(override) });
+  const href = override || release?.download_url;
+  if (!href) return <span>Ask the TheNearByShop team for the print agent (TNBSPrintAgent.exe).</span>;
   return (
-    <a href={url} className="inline-flex items-center gap-1.5 font-medium text-brand-700 underline-offset-2 hover:underline" download rel="noopener">
-      <Download className="h-4 w-4" aria-hidden /> Download print agent (Windows)
+    <a href={href} className="inline-flex items-center gap-1.5 font-medium text-brand-700 underline-offset-2 hover:underline" download rel="noopener">
+      <Download className="h-4 w-4" aria-hidden /> Download print agent (Windows{!override && release ? `, version ${release.version}, ${(release.size / 1_048_576).toFixed(0)} MB` : ''})
     </a>
   );
 }
 
 /** What to do on the PC beside the printer, shown with a fresh pairing code. */
-export function PrintAgentSteps({ url = config.printAgentUrl }: { url?: string }) {
+export function PrintAgentSteps({ url }: { url?: string }) {
   return (
     <ol className="list-decimal space-y-1.5 pl-5 text-ink-muted" aria-label="Set up the print agent">
       <li>
