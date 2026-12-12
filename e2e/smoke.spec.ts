@@ -382,6 +382,8 @@ test('printing: a paired printer prints accepted orders automatically', async ({
   await expect(printers.getByText('Not paired')).toBeVisible();
   await page.getByRole('button', { name: 'Pair agent' }).click();
   await expect(page.getByLabel('Pairing code')).toHaveText('K7QM-3XPA');
+  await expect(page.getByRole('list', { name: 'Set up the print agent' })).toContainText('Double-click TNBSPrintAgent.exe');
+  await expect(page.getByRole('link', { name: /Download print agent \(Windows, version 1\.0\.0/ })).toBeVisible();
   await page.keyboard.press('Escape');
 
   // Accepting an order sends it to the counter printer (navigate in the app: the mock API lives in the page).

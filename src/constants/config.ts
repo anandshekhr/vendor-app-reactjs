@@ -41,6 +41,8 @@ export const config = {
     email: (env.VITE_SUPPORT_EMAIL ?? '').trim(),
     hours: (env.VITE_SUPPORT_HOURS ?? '').trim(),
   },
+  /** Optional override for the print agent download link; empty uses the newest release the API publishes. */
+  printAgentUrl: (env.VITE_PRINT_AGENT_URL ?? '').trim(),
 } as const;
 
 export type AppConfig = typeof config;

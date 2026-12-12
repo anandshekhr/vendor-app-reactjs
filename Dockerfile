@@ -29,6 +29,7 @@ ARG VITE_SUPPORT_PHONE=
 ARG VITE_SUPPORT_WHATSAPP=
 ARG VITE_SUPPORT_EMAIL=
 ARG VITE_SUPPORT_HOURS=
+ARG VITE_PRINT_AGENT_URL=
 ARG APP_VERSION=dev
 ARG GIT_COMMIT=unknown
 # Shown at the bottom of the sidebar, so you can tell which release is on screen.

@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { KeyRound, Pencil, Plus, Printer, Trash2, Unplug } from 'lucide-react';
+import { Download, KeyRound, Pencil, Plus, Printer, Trash2, Unplug } from 'lucide-react';
 import { Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Dialog, Field, Input, Skeleton } from '@/components/ui';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useToast } from '@/hooks/useToast';
+import { config } from '@/constants/config';
 import { formatRelative, formatTime } from '@/utils/format';
 import type { PrintStation, PrintStationInput } from '@/types/api';
 import {
   useDeletePrintStationMutation,
   useListPrintStationsQuery,
+  usePrintAgentReleaseQuery,
   useSavePrintStationMutation,
   useStationPairingCodeMutation,
   useUnpairPrintStationMutation,
@@ -17,6 +19,37 @@ import { stationSummary } from './printOrderView';
 
 const SIZES = ['A4', 'A3', 'A5', 'LEGAL', 'LETTER'] as const;
 const EMPTY: PrintStationInput = { name: '', supports_color: false, supports_duplex: false, paper_sizes: ['A4'], is_active: true, auto_print_orders: false };
+
+/**
+ * Download button for TNBSPrintAgent.exe: the build's VITE_PRINT_AGENT_URL if set, else the newest release the API
+ * publishes (agent/latest/), else who to ask.
+ */
+export function PrintAgentDownload({ url }: { url?: string }) {
+  const override = url ?? config.printAgentUrl;
+  const { data: release } = usePrintAgentReleaseQuery(undefined, { skip: Boolean(override) });
+  const href = override || release?.download_url;
+  if (!href) return <span>Ask the TheNearByShop team for the print agent (TNBSPrintAgent.exe).</span>;
+  return (
+    <a href={href} className="inline-flex items-center gap-1.5 font-medium text-brand-700 underline-offset-2 hover:underline" download rel="noopener">
+      <Download className="h-4 w-4" aria-hidden /> Download print agent (Windows{!override && release ? `, version ${release.version}, ${(release.size / 1_048_576).toFixed(0)} MB` : ''})
+    </a>
+  );
+}
+
+/** What to do on the PC beside the printer, shown with a fresh pairing code. */
+export function PrintAgentSteps({ url }: { url?: string }) {
+  return (
+    <ol className="list-decimal space-y-1.5 pl-5 text-ink-muted" aria-label="Set up the print agent">
+      <li>
+        On the Windows PC connected to this printer, get the TNBS Print Agent: <PrintAgentDownload url={url} />
+      </li>
+      <li>Double-click <span className="font-mono">TNBSPrintAgent.exe</span>. If Windows warns, choose More info → Run anyway. No administrator needed.</li>
+      <li>In the setup window, choose the printer and type this code.</li>
+      <li>Keep “Start automatically when I sign in to Windows” ticked and press Pair and start.</li>
+      <li>Press Print test page. This page shows the printer as Online within a minute.</li>
+    </ol>
+  );
+}
 
 /**
  * Shop printers driven by the TNBS Print Agent: add one, pair the agent on the PC beside it, and choose whether it
@@ -90,8 +123,11 @@ export function PrintersCard() {
           <EmptyState
             icon={<Printer className="h-5 w-5" />}
             title="No printers yet"
-            description="Add the printer at your counter, then pair the TNBS Print Agent on the PC it's connected to. Ask the TheNearByShop team for the agent installer."
+            description="Add the printer at your counter, then press Pair agent and set up the TNBS Print Agent on the Windows PC it's connected to."
           />
+          <p className="mt-2 text-center text-sm">
+            <PrintAgentDownload />
+          </p>
         </CardBody>
       ) : (
         <ul className="divide-y divide-line">
@@ -206,11 +242,8 @@ export function PrintersCard() {
               {pairing.code}
             </p>
             <p className="text-center text-xs text-ink-muted">Valid until {formatTime(pairing.expires_at)} (15 minutes), once.</p>
-            <ol className="list-decimal space-y-1 pl-5 text-ink-muted">
-              <li>On the Windows PC connected to this printer, install and open the TNBS Print Agent.</li>
-              <li>Choose the printer and type this code.</li>
-              <li>This page shows the printer as Online within a minute.</li>
-            </ol>
+            <PrintAgentSteps />
+            <p className="text-xs text-ink-muted">Already set up on that PC? Double-click the agent again, type the new code and press Pair again.</p>
             {pairing.station.is_paired && <p className="text-xs text-amber-700">Pairing again disconnects the agent that is paired now.</p>}
           </div>
         )}
