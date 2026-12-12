@@ -574,6 +574,13 @@ on('PUT', '/api/vendor-onboarding/applications/:id/products/', ({ db, params, bo
 
 // ─── Printing orders ───
 const PS = '/api/v1/print-shop/vendor';
+on('GET', '/api/v1/print-shop/agent/latest/', () => [200, {
+  version: '1.0.0',
+  size: 18_350_080,
+  sha256: 'a3f1c2d4e5b6a7980123456789abcdef0123456789abcdef0123456789abcdef',
+  uploaded_at: '2026-12-12T10:00:00Z',
+  download_url: 'https://api.example.com/api/v1/print-shop/agent/download/',
+}]);
 on('GET', `${PS}/stations/`, ({ db }) => db.printing.stations());
 on('POST', `${PS}/stations/`, ({ db, body }) => db.printing.saveStation(body ?? {}));
 on('PATCH', `${PS}/stations/:id/`, ({ db, body, params }) => db.printing.saveStation(body ?? {}, Number(params.id)));

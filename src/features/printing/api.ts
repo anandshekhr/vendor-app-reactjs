@@ -60,6 +60,10 @@ export const printingApi = api.injectEndpoints({
       query: (id) => ({ url: `${BASE}/stations/${id}/`, method: 'DELETE' }),
       invalidatesTags: ['PrintStations'],
     }),
+    /** Newest published print agent build (public); 404 until TheNearByShop publishes one. */
+    printAgentRelease: build.query<PrintAgentRelease, void>({
+      query: () => ({ url: '/api/v1/print-shop/agent/latest/' }),
+    }),
     stationPairingCode: build.mutation<{ pairing_code: string; expires_at: string }, number>({
       query: (id) => ({ url: `${BASE}/stations/${id}/pairing-code/`, method: 'POST' }),
     }),
@@ -130,7 +134,16 @@ export const printingApi = api.injectEndpoints({
   }),
 });
 
+export interface PrintAgentRelease {
+  version: string;
+  size: number;
+  sha256: string;
+  uploaded_at: string;
+  download_url: string;
+}
+
 export const {
+  usePrintAgentReleaseQuery,
   useListPrintStationsQuery,
   useSavePrintStationMutation,
   useDeletePrintStationMutation,

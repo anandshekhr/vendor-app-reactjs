@@ -23,6 +23,8 @@ interface ImportMetaEnv {
   readonly VITE_SUPPORT_EMAIL?: string;
   /** e.g. "Mon–Sat, 9 AM – 7 PM". */
   readonly VITE_SUPPORT_HOURS?: string;
+  /** Optional override for where vendors download TNBSPrintAgent.exe; empty uses the API's agent/latest/. */
+  readonly VITE_PRINT_AGENT_URL?: string;
   /** Release version, set by the Docker build (Jenkins). */
   readonly VITE_APP_VERSION?: string;
 }
