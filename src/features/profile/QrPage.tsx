@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Copy, Download, ExternalLink, Plus, Printer, QrCode } from 'lucide-react';
+import { Copy, Download, ExternalLink, ImageDown, Plus, Printer, QrCode } from 'lucide-react';
 import { Badge, Button, Card, CardBody, CardHeader, Dialog, Field, Input, Skeleton } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { EmptyState } from '@/components/feedback/EmptyState';
@@ -14,15 +14,8 @@ import type { ShopQrCode } from '@/types/api';
 import { useCreateShopQrMutation, useGetShopQrQuery } from './api';
 import { QrCard } from './QrCard';
 import { useQrDesign } from './qrDesign';
+import { canvasToBlob, renderCardCanvas, safeFilename, saveFile, svgBlobFromDataUri, type SaveResult } from './qrExport';
 
-function downloadDataUri(uri: string, filename: string) {
-  const a = document.createElement('a');
-  a.href = uri;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-}
 
 export function QrPage() {
   const toast = useToast();
@@ -42,6 +35,33 @@ export function QrPage() {
       setTable('');
     } catch (err) {
       toast.error('Could not create QR code', err);
+    }
+  };
+
+  const [saving, setSaving] = useState<string | null>(null);
+  const saved = (result: SaveResult, what: string) => {
+    if (result === 'downloaded') toast.success(`${what} downloaded`, 'Find it in your Downloads.');
+  };
+
+  /** The printable card as a 300 dpi PNG: opens in any gallery, prints from the phone, or send it to a print shop. */
+  const saveImage = async (c: ShopQrCode) => {
+    setSaving(c.code);
+    try {
+      const canvas = await renderCardCanvas({ shopName, qrSvg: c.qr_svg, code: c.code, tableNumber: c.table_number, design });
+      const blob = await canvasToBlob(canvas, 'image/png');
+      saved(await saveFile(blob, `${safeFilename(shopName)}-${c.code}-qr.png`), 'QR card');
+    } catch (err) {
+      toast.error('Could not save the QR card', err);
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const saveSvg = async (c: ShopQrCode) => {
+    try {
+      saved(await saveFile(svgBlobFromDataUri(c.qr_svg), `${safeFilename(shopName)}-${c.code}.svg`), 'QR code SVG');
+    } catch (err) {
+      toast.error('Could not save the SVG', err);
     }
   };
 
@@ -138,8 +158,11 @@ export function QrPage() {
                       Print
                     </Button>
                   </Link>
-                  <Button size="sm" variant="outline" leftIcon={<Download className="h-3.5 w-3.5" />} onClick={() => downloadDataUri(c.qr_svg, `${shopName || 'shop'}-${c.code}.svg`)}>
-                    Download SVG
+                  <Button size="sm" variant="outline" leftIcon={<ImageDown className="h-3.5 w-3.5" />} loading={saving === c.code} onClick={() => void saveImage(c)}>
+                    Save image
+                  </Button>
+                  <Button size="sm" variant="ghost" leftIcon={<Download className="h-3.5 w-3.5" />} onClick={() => void saveSvg(c)} title="The QR code alone, as a vector file for print shops">
+                    SVG
                   </Button>
                   <Button size="sm" variant="ghost" leftIcon={<Copy className="h-3.5 w-3.5" />} onClick={() => copy(c.scan_url)}>
                     Copy link
