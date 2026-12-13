@@ -171,6 +171,22 @@ test('shop QR: create and open the print layout', async ({ page }) => {
   expect(Math.round(box!.height)).toBe(192);
 });
 
+test('shop QR: save the card as an image and the print sheet as a PDF (works on phones)', async ({ page }) => {
+  await login(page);
+  await page.goto('/profile/qr');
+  await page.getByRole('button', { name: 'Create my shop QR code' }).click();
+  const [png] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save image' }).click()]);
+  expect(png.suggestedFilename()).toMatch(/-qr\.png$/);
+  const pngHead = (await (await import('node:fs/promises')).readFile((await png.path())!)).subarray(0, 8);
+  expect(pngHead.toString('hex')).toBe('89504e470d0a1a0a');
+  await page.getByRole('link', { name: 'Print', exact: true }).click();
+  const [pdf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as PDF' }).click()]);
+  expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
+  const pdfText = (await (await import('node:fs/promises')).readFile((await pdf.path())!)).toString('latin1');
+  expect(pdfText.startsWith('%PDF-')).toBe(true);
+  expect(pdfText).toContain('/Subtype /Image');
+});
+
 test('self-registration: apply, pick 5 starter products, then check status', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
