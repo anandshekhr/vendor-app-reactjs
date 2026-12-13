@@ -437,6 +437,10 @@ export interface ProductDetail {
   // Same details as the admin's master-catalogue product (copied when added from the master catalogue).
   short_description?: string | null;
   tax_percentage?: Decimal | null;
+  /** False: tax_percentage is added on top of the price at checkout. */
+  price_includes_gst?: boolean;
+  /** "Inclusive of GST" or "+ 5% GST" (read only). */
+  gst_label?: string;
   brand?: number | null;
   brand_name?: string | null;
   manufacturer_name?: string | null;

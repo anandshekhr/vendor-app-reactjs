@@ -64,7 +64,7 @@ function finalPrice(p: Product): number {
 }
 
 const PRODUCT_DETAIL_KEYS = [
-  'short_description', 'tax_percentage', 'brand_name', 'manufacturer_name', 'marketed_by', 'country_of_origin',
+  'short_description', 'tax_percentage', 'price_includes_gst', 'brand_name', 'manufacturer_name', 'marketed_by', 'country_of_origin',
   'fssai_license_no', 'expiry_date', 'pack_count', 'net_quantity', 'net_unit', 'weight', 'length', 'width', 'height',
   'service_duration_minutes', 'service_location_required', 'is_returnable', 'is_refundable', 'seo_title',
   'seo_description', 'seo_keywords',

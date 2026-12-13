@@ -655,6 +655,7 @@ on('DELETE', `${PS}/stations/:id/`, ({ db, params }) => db.printing.deleteStatio
 on('POST', `${PS}/stations/:id/pairing-code/`, ({ db, params }) => db.printing.pairingCode(Number(params.id)));
 on('POST', `${PS}/stations/:id/unpair/`, ({ db, params }) => db.printing.unpair(Number(params.id)));
 on('GET', `${PS}/settings/`, ({ db }) => db.printing.settings());
+on('GET', `${PS}/counter-qr/`, ({ db, query }) => db.printing.counterQr(query.get('download') ?? undefined));
 on('PATCH', `${PS}/settings/`, ({ db, body }) => db.printing.updateSettings(body));
 on('GET', `${PS}/rate-cards/`, ({ db }) => db.printing.rateCards());
 on('POST', `${PS}/rate-cards/`, ({ db, body }) => db.printing.saveRateCard(body));
