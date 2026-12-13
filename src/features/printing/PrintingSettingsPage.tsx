@@ -8,6 +8,7 @@ import { useToast } from '@/hooks/useToast';
 import { formatCurrency } from '@/utils/format';
 import type { PrintRateCard, PrintShopSettings, PrintVolumeTier } from '@/types/api';
 import { PrintersCard } from './PrintersCard';
+import { CounterQrCard } from './CounterQrCard';
 import { useDeleteRateCardMutation, useGetPrintSettingsQuery, useListRateCardsQuery, useSaveRateCardMutation, useUpdatePrintSettingsMutation } from './api';
 
 const COLOR = { BW: 'Black & white', COLOR: 'Colour' } as const;
@@ -22,6 +23,9 @@ export function PrintingSettingsPage() {
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
         <SettingsCard />
         <RateCardsCard />
+      </div>
+      <div className="mt-5">
+        <CounterQrCard />
       </div>
       <div className="mt-5">
         <PrintersCard />
@@ -90,7 +94,7 @@ function SettingsCard() {
         {toggle('is_accepting_orders', 'Accepting printing orders', 'Turn off to stop new orders, e.g. when the printer is down.')}
         {toggle('supports_pickup', 'Self pickup', 'Customers collect from your shop with a pickup code. No delivery charge.')}
         {toggle('supports_delivery', 'Home delivery', 'A TheNearByShop delivery partner collects and delivers. The customer pays the delivery charge.')}
-        {toggle('accepts_cash', 'Accept cash', 'Customers may pay in cash at pickup, or to the delivery partner.')}
+        {toggle('accepts_cash', 'Accept cash', 'Customers who order by scanning your counter QR code may pay in cash. All other orders are paid online.')}
         {toggle('auto_accept_orders', 'Accept fully priced orders automatically', 'Quoted orders always wait for your price.')}
         {toggle('print_order_sheets', 'Print TheNearByShop order sheets', 'A cover sheet with the order details goes on top of every delivery and pickup bundle, and a back sheet at the bottom. With automatic printing they print by themselves.')}
         {toggle('check_ink_coverage', 'Check ink on uploaded pages', 'Each page of an uploaded PDF or photo is measured, so pages full of pictures or dark backgrounds can cost the extra you set on each price. Word, PowerPoint and Excel files are not checked.')}
