@@ -6,6 +6,7 @@ import { useAppDispatch, useAppSelector } from '@/hooks/store';
 import { useNavBadges } from '@/hooks/useNavBadges';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useLogout } from '@/features/auth/useLogout';
+import { useCapabilities } from '@/hooks/useCapabilities';
 import { initials } from '@/utils/format';
 import { Badge } from '@/components/ui';
 import { ShopStatusToggle } from './ShopStatusToggle';
@@ -15,6 +16,7 @@ function UserMenu() {
   const ref = useRef<HTMLDivElement>(null);
   const business = useAppSelector((s) => s.auth.business);
   const logout = useLogout();
+  const { can, isOwner } = useCapabilities();
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
@@ -43,12 +45,14 @@ function UserMenu() {
         <div role="menu" className="absolute right-0 z-40 mt-2 w-56 rounded-lg border border-line bg-surface p-1 shadow-pop">
           <div className="px-3 py-2">
             <p className="truncate text-sm font-medium">{business?.businessName}</p>
-            <p className="truncate text-xs text-ink-subtle">{business?.phone}</p>
+            <p className="truncate text-xs text-ink-subtle">{isOwner ? business?.phone : `Signed in as ${business?.roleLabel ?? 'team member'}`}</p>
           </div>
           <div className="my-1 border-t border-line" />
-          <Link role="menuitem" to="/profile" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-ink/5">
-            <Store className="h-4 w-4" /> Business profile
-          </Link>
+          {can('profile') && (
+            <Link role="menuitem" to="/profile" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-ink/5">
+              <Store className="h-4 w-4" /> Business profile
+            </Link>
+          )}
           <Link role="menuitem" to="/settings" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:bg-ink/5">
             <Settings className="h-4 w-4" /> Settings
           </Link>
@@ -64,6 +68,7 @@ function UserMenu() {
 export function Topbar() {
   const dispatch = useAppDispatch();
   const business = useAppSelector((s) => s.auth.business);
+  const { can } = useCapabilities();
   const online = useOnlineStatus();
   const badges = useNavBadges();
   return (
@@ -78,12 +83,16 @@ export function Topbar() {
             <Badge tone="success" className="hidden sm:inline-flex">
               <ShieldCheck className="h-3 w-3" /> Verified
             </Badge>
-          ) : (
+          ) : can('documents') ? (
             <Link to="/profile/documents" className="hidden sm:inline-flex">
               <Badge tone="warning">
                 <ShieldAlert className="h-3 w-3" /> Verification pending
               </Badge>
             </Link>
+          ) : (
+            <Badge tone="warning" className="hidden sm:inline-flex">
+              <ShieldAlert className="h-3 w-3" /> Verification pending
+            </Badge>
           ))}
       </div>
       {business && <ShopStatusToggle />}
