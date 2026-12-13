@@ -1210,6 +1210,8 @@ export interface PrintShopSettings {
   sensitive_fee_per_page?: Decimal;
   /** Print the TheNearByShop cover and back sheets with delivery and pickup orders. */
   print_order_sheets?: boolean;
+  /** Measure each uploaded page's ink so ink-heavy pages can cost extra (off by default). */
+  check_ink_coverage?: boolean;
   /** Ink coverage (%) from which a page counts as ink-heavy. A page of text is about 5-10%. */
   heavy_ink_threshold?: number;
 }

@@ -419,6 +419,11 @@ test('printing: volume prices, minimum order, sensitive files and order sheets',
   await expect(prices.getByText('100+ pages: ₹1.50 · 200+ pages: ₹1.00')).toBeVisible();
   await expect(prices.getByText(/\+₹2\.50 per ink-heavy page/)).toBeVisible();
 
+  const inkCheck = page.getByRole('checkbox', { name: /Check ink on uploaded pages/ });
+  await expect(inkCheck).toBeChecked();
+  await inkCheck.uncheck();
+  await expect(page.getByLabel('Ink-heavy threshold')).toHaveCount(0);
+  await inkCheck.check();
   await page.getByLabel('Ink-heavy threshold').fill('2');
   await expect(page.getByText('Ink-heavy needs a value from 5 to 95%.')).toBeVisible();
   await page.getByLabel('Ink-heavy threshold').fill('40');

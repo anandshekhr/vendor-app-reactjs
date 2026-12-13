@@ -215,6 +215,7 @@ export function createPrintingMock() {
     sensitive_fee_per_file: '0.00',
     sensitive_fee_per_page: '0.00',
     print_order_sheets: true,
+    check_ink_coverage: true,
     heavy_ink_threshold: 30,
   };
   let nextCardId = 3;
