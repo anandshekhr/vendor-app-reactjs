@@ -1031,6 +1031,10 @@ export interface PrintOrderFile {
   computed_price: Decimal;
   previewable: boolean;
   is_deleted: boolean;
+  /** The customer marked it sensitive: priced with the shop's sensitive fees, deleted when the order closes. */
+  is_sensitive?: boolean;
+  /** False once a sensitive file was sent to a print station: only the print agent gets it. */
+  hand_access?: boolean;
 }
 
 export interface PrintOrderHistoryEntry {
@@ -1054,7 +1058,9 @@ export interface PrintQuotation {
 
 export interface PrintJob {
   id: number;
-  file_id: number;
+  /** DOCUMENT prints a customer's file; COVER/BACK are the TheNearByShop order sheets around the bundle. */
+  kind?: 'DOCUMENT' | 'COVER' | 'BACK';
+  file_id: number | null;
   file_name: string;
   status: 'QUEUED' | 'PRINTING' | 'PRINTED' | 'FAILED';
   printer_name: string;
@@ -1153,6 +1159,19 @@ export interface PrintOrderDetail extends Omit<PrintOrderListItem, 'customer_nam
   print_jobs: PrintJob[];
   history: PrintOrderHistoryEntry[];
   allowed_actions: PrintVendorAction[];
+  /** What the shop's minimum order amount added to the prints' price ("0.00" when it didn't apply). */
+  minimum_charge?: Decimal;
+  /** TheNearByShop cover (order details) and back sheets for delivery and pickup orders; null when they don't apply. */
+  order_sheets?: PrintOrderSheets | null;
+}
+
+export interface PrintOrderSheets {
+  available: boolean;
+  reason: string;
+  cover_url: string;
+  back_url: string;
+  both_url: string;
+  instructions: string;
 }
 
 export interface PrintOrderSummary {
@@ -1181,6 +1200,18 @@ export interface PrintShopSettings {
   turnaround_minutes_max: number;
   max_files_per_order: number;
   max_file_size_mb: number;
+  /** Orders priced below this are charged this much. */
+  minimum_order_amount?: Decimal;
+  sensitive_fee_per_file?: Decimal;
+  sensitive_fee_per_page?: Decimal;
+  /** Print the TheNearByShop cover and back sheets with delivery and pickup orders. */
+  print_order_sheets?: boolean;
+}
+
+/** From `min_pages` printed pages (on this card, across the order) every page costs `price_per_page`. */
+export interface PrintVolumeTier {
+  min_pages: number;
+  price_per_page: Decimal;
 }
 
 export interface PrintRateCard {
@@ -1191,6 +1222,7 @@ export interface PrintRateCard {
   binding: 'NONE' | 'STAPLED' | 'SPIRAL' | 'HARDBOUND';
   price_per_page: Decimal;
   binding_fee: Decimal;
+  volume_tiers?: PrintVolumeTier[];
   is_active: boolean;
   created_at?: ISODateTime;
 }

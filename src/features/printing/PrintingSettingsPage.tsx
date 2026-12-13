@@ -6,7 +6,7 @@ import { ErrorState } from '@/components/feedback/ErrorState';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useToast } from '@/hooks/useToast';
 import { formatCurrency } from '@/utils/format';
-import type { PrintRateCard, PrintShopSettings } from '@/types/api';
+import type { PrintRateCard, PrintShopSettings, PrintVolumeTier } from '@/types/api';
 import { PrintersCard } from './PrintersCard';
 import { useDeleteRateCardMutation, useGetPrintSettingsQuery, useListRateCardsQuery, useSaveRateCardMutation, useUpdatePrintSettingsMutation } from './api';
 
@@ -43,6 +43,7 @@ function SettingsCard() {
   if (isLoading || !form) return <Skeleton className="h-96 w-full" />;
   const set = <K extends keyof PrintShopSettings>(key: K, value: PrintShopSettings[K]) => setForm({ ...form, [key]: value });
   const invalid = !form.supports_pickup && !form.supports_delivery;
+  const badMoney = [form.minimum_order_amount, form.sensitive_fee_per_file, form.sensitive_fee_per_page].some((v) => !moneyValid(v));
 
   const submit = async () => {
     try {
@@ -56,6 +57,10 @@ function SettingsCard() {
         service_radius_km: Number(form.service_radius_km),
         turnaround_minutes_min: Number(form.turnaround_minutes_min),
         turnaround_minutes_max: Number(form.turnaround_minutes_max),
+        minimum_order_amount: money(form.minimum_order_amount),
+        sensitive_fee_per_file: money(form.sensitive_fee_per_file),
+        sensitive_fee_per_page: money(form.sensitive_fee_per_page),
+        print_order_sheets: form.print_order_sheets ?? true,
       }).unwrap();
       toast.success('Printing settings saved');
     } catch (err) {
@@ -63,9 +68,9 @@ function SettingsCard() {
     }
   };
 
-  const toggle = (key: 'is_accepting_orders' | 'auto_accept_orders' | 'supports_pickup' | 'supports_delivery' | 'accepts_cash', label: string, hint: string) => (
+  const toggle = (key: 'is_accepting_orders' | 'auto_accept_orders' | 'supports_pickup' | 'supports_delivery' | 'accepts_cash' | 'print_order_sheets', label: string, hint: string) => (
     <label className="flex items-start gap-3 py-2">
-      <Checkbox checked={form[key]} onChange={(e) => set(key, e.target.checked)} className="mt-0.5" />
+      <Checkbox checked={form[key] ?? true} onChange={(e) => set(key, e.target.checked)} className="mt-0.5" />
       <span>
         <span className="block text-sm font-medium">{label}</span>
         <span className="block text-xs text-ink-muted">{hint}</span>
@@ -82,6 +87,7 @@ function SettingsCard() {
         {toggle('supports_delivery', 'Home delivery', 'A TheNearByShop delivery partner collects and delivers. The customer pays the delivery charge.')}
         {toggle('accepts_cash', 'Accept cash', 'Customers may pay in cash at pickup, or to the delivery partner.')}
         {toggle('auto_accept_orders', 'Accept fully priced orders automatically', 'Quoted orders always wait for your price.')}
+        {toggle('print_order_sheets', 'Print TheNearByShop order sheets', 'A cover sheet with the order details goes on top of every delivery and pickup bundle, and a back sheet at the bottom. With automatic printing they print by themselves.')}
         {invalid && <p className="text-sm text-red-600">Offer at least one of self pickup or home delivery.</p>}
         <div className="grid gap-3 pt-2 sm:grid-cols-3">
           <Field label="Delivery radius (km)">
@@ -93,6 +99,16 @@ function SettingsCard() {
           <Field label="to (min)">
             <Input inputMode="numeric" value={String(form.turnaround_minutes_max)} onChange={(e) => set('turnaround_minutes_max', Number(e.target.value.replace(/\D/g, '')) || 0)} />
           </Field>
+          <Field label="Minimum order (₹)" hint="Smaller orders are charged this much. 0 for none.">
+            <Input inputMode="decimal" aria-label="Minimum order amount" value={String(form.minimum_order_amount ?? '0')} onChange={(e) => set('minimum_order_amount', e.target.value)} />
+          </Field>
+          <Field label="Sensitive file fee (₹)" hint="Per file the customer marks sensitive.">
+            <Input inputMode="decimal" aria-label="Sensitive fee per file" value={String(form.sensitive_fee_per_file ?? '0')} onChange={(e) => set('sensitive_fee_per_file', e.target.value)} />
+          </Field>
+          <Field label="Sensitive page fee (₹)" hint="Per printed page of a sensitive file.">
+            <Input inputMode="decimal" aria-label="Sensitive fee per page" value={String(form.sensitive_fee_per_page ?? '0')} onChange={(e) => set('sensitive_fee_per_page', e.target.value)} />
+          </Field>
+          {badMoney && <p className="text-sm text-red-600 sm:col-span-3">Enter amounts like 20 or 2.50.</p>}
           <Field label="Pickup instructions" className="sm:col-span-3" hint="Shown to customers collecting from your shop.">
             <Input value={form.pickup_instructions} maxLength={255} onChange={(e) => set('pickup_instructions', e.target.value)} placeholder="e.g. Counter 2, next to the stationery shelf" />
           </Field>
@@ -100,7 +116,10 @@ function SettingsCard() {
         <p className="text-xs text-ink-subtle">
           Customers can upload up to {form.max_files_per_order} files of {form.max_file_size_mb} MB each.
         </p>
-        <Button onClick={submit} loading={state.isLoading} disabled={invalid || form.turnaround_minutes_min > form.turnaround_minutes_max}>
+        <p className="text-xs text-ink-subtle">
+          Sensitive files are deleted as soon as the order closes. Once one is sent to your print station, only the printer gets it: staff can’t open it on screen.
+        </p>
+        <Button onClick={submit} loading={state.isLoading} disabled={invalid || badMoney || form.turnaround_minutes_min > form.turnaround_minutes_max}>
           Save settings
         </Button>
       </CardBody>
@@ -108,7 +127,32 @@ function SettingsCard() {
   );
 }
 
-const emptyCard: Partial<PrintRateCard> = { color_mode: 'BW', paper_size: 'A4', sided: 'SINGLE', binding: 'NONE', price_per_page: '', binding_fee: '0', is_active: true };
+const moneyValid = (v: unknown) => /^\d+(\.\d{1,2})?$/.test(String(v ?? '0').trim() || '0');
+const money = (v: unknown) => String(v ?? '0').trim() || '0';
+const MAX_TIERS = 6;
+
+/** Problems with a rate card's volume tiers, or '' when they're fine. Mirrors the API's checks. */
+export function tierProblem(tiers: PrintVolumeTier[], basePrice: unknown): string {
+  if (tiers.length > MAX_TIERS) return `Up to ${MAX_TIERS} volume prices.`;
+  const seen = new Set<number>();
+  for (const t of tiers) {
+    if (!Number.isInteger(Number(t.min_pages)) || Number(t.min_pages) < 2) return 'Volume prices start from 2 pages or more.';
+    if (seen.has(Number(t.min_pages))) return 'Each volume price needs a different page count.';
+    seen.add(Number(t.min_pages));
+    if (!moneyValid(t.price_per_page) || String(t.price_per_page).trim() === '') return 'Enter volume prices like 1.50.';
+    if (Number(basePrice) > 0 && Number(t.price_per_page) > Number(basePrice)) return 'A volume price should not be more than the normal price.';
+  }
+  return '';
+}
+
+/** Tiers sorted by page count, with numbers as the API expects. */
+export function cleanTiers(tiers: PrintVolumeTier[]): PrintVolumeTier[] {
+  return [...tiers]
+    .map((t) => ({ min_pages: Number(t.min_pages), price_per_page: String(t.price_per_page).trim() }))
+    .sort((a, b) => a.min_pages - b.min_pages);
+}
+
+const emptyCard: Partial<PrintRateCard> = { color_mode: 'BW', paper_size: 'A4', sided: 'SINGLE', binding: 'NONE', price_per_page: '', binding_fee: '0', volume_tiers: [], is_active: true };
 
 function RateCardsCard() {
   const toast = useToast();
@@ -119,12 +163,16 @@ function RateCardsCard() {
   const [removing, setRemoving] = useState<PrintRateCard | null>(null);
 
   const priceValid = (v: unknown) => /^\d+(\.\d{1,2})?$/.test(String(v ?? '').trim());
-  const canSave = editing && priceValid(editing.price_per_page) && Number(editing.price_per_page) > 0 && (editing.binding === 'NONE' || priceValid(editing.binding_fee));
+  const tiers = editing?.volume_tiers ?? [];
+  const tiersError = editing ? tierProblem(tiers, editing.price_per_page) : '';
+  const canSave = editing && priceValid(editing.price_per_page) && Number(editing.price_per_page) > 0 && (editing.binding === 'NONE' || priceValid(editing.binding_fee)) && !tiersError;
+  const setTier = (i: number, patch: Partial<PrintVolumeTier>) =>
+    editing && setEditing({ ...editing, volume_tiers: tiers.map((t, k) => (k === i ? { ...t, ...patch } : t)) });
 
   const submit = async () => {
     if (!editing) return;
     try {
-      await saveCard({ ...editing, binding_fee: editing.binding === 'NONE' ? '0' : editing.binding_fee }).unwrap();
+      await saveCard({ ...editing, binding_fee: editing.binding === 'NONE' ? '0' : editing.binding_fee, volume_tiers: cleanTiers(tiers) }).unwrap();
       toast.success('Price saved');
       setEditing(null);
     } catch (err) {
@@ -163,6 +211,11 @@ function RateCardsCard() {
                   {BINDING[c.binding]}
                   {c.binding !== 'NONE' && ` (+${formatCurrency(c.binding_fee)} per copy)`}
                 </p>
+                {!!c.volume_tiers?.length && (
+                  <p className="text-xs text-ink-muted">
+                    {c.volume_tiers.map((t) => `${t.min_pages}+ pages: ${formatCurrency(t.price_per_page)}`).join(' · ')}
+                  </p>
+                )}
               </div>
               <span className="font-semibold tabular">{formatCurrency(c.price_per_page)}/page</span>
               {!c.is_active && <Badge tone="neutral">Off</Badge>}
@@ -230,6 +283,31 @@ function RateCardsCard() {
                 <Input inputMode="decimal" value={String(editing.binding_fee ?? '')} onChange={(e) => setEditing({ ...editing, binding_fee: e.target.value })} />
               </Field>
             )}
+            <fieldset className="space-y-2 sm:col-span-2">
+              <legend className="text-sm font-medium">Volume prices</legend>
+              <p className="text-xs text-ink-muted">
+                Cheaper per page for bigger orders. Once an order prints this many pages with these options (copies count), every page costs the lower price.
+              </p>
+              {tiers.map((t, i) => (
+                <div key={i} className="flex items-end gap-2">
+                  <Field label="From pages" className="flex-1">
+                    <Input inputMode="numeric" aria-label={`Volume price ${i + 1} from pages`} value={String(t.min_pages ?? '')} onChange={(e) => setTier(i, { min_pages: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
+                  </Field>
+                  <Field label="Volume price (₹)" className="flex-1">
+                    <Input inputMode="decimal" aria-label={`Volume price ${i + 1} per page`} value={String(t.price_per_page ?? '')} onChange={(e) => setTier(i, { price_per_page: e.target.value })} />
+                  </Field>
+                  <Button size="icon" variant="ghost" aria-label={`Remove volume price ${i + 1}`} onClick={() => setEditing({ ...editing, volume_tiers: tiers.filter((_, k) => k !== i) })}>
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              ))}
+              {tiersError && <p className="text-sm text-red-600">{tiersError}</p>}
+              {tiers.length < MAX_TIERS && (
+                <Button size="sm" variant="outline" leftIcon={<Plus className="h-3.5 w-3.5" />} onClick={() => setEditing({ ...editing, volume_tiers: [...tiers, { min_pages: tiers.length ? Number(tiers[tiers.length - 1].min_pages) * 2 || 100 : 50, price_per_page: '' }] })}>
+                  Add volume price
+                </Button>
+              )}
+            </fieldset>
             <label className="flex items-center gap-2 text-sm sm:col-span-2">
               <Checkbox checked={editing.is_active ?? true} onChange={(e) => setEditing({ ...editing, is_active: e.target.checked })} /> Available to customers
             </label>

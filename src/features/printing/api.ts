@@ -1,4 +1,5 @@
 import { api } from '@/services/api';
+import { clients } from '@/services/api/client';
 import type { Paginated } from '@/services/api/pagination';
 import type {
   PrintDocumentLink,
@@ -133,6 +134,12 @@ export const printingApi = api.injectEndpoints({
     }),
   }),
 });
+
+/** An order sheet PDF (cover, back or both), fetched with the vendor's login. */
+export async function fetchOrderSheet(url: string): Promise<Blob> {
+  const res = await clients.main.get<Blob>(url, { responseType: 'blob', headers: { Accept: 'application/pdf' } });
+  return res.data;
+}
 
 export interface PrintAgentRelease {
   version: string;

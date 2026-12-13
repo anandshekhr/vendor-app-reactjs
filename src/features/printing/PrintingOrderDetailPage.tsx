@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { AlertTriangle, Check, Download, Eye, FileText, MapPin, MessageCircleQuestion, Phone, Printer, RotateCcw, Truck, X } from 'lucide-react';
+import { AlertTriangle, Check, Download, Eye, FileText, Lock, MapPin, MessageCircleQuestion, Phone, Printer, RotateCcw, Truck, X } from 'lucide-react';
 import { Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Dialog, Field, Input, Skeleton, Textarea } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ErrorState } from '@/components/feedback/ErrorState';
@@ -10,6 +10,7 @@ import { formatCurrency, formatDateTime } from '@/utils/format';
 import type { PrintJob, PrintOrderDetail, PrintOrderFile, PrintOrderStatus } from '@/types/api';
 import { DocumentPreview } from './DocumentPreview';
 import {
+  fetchOrderSheet,
   useAcceptPrintOrderMutation,
   useCancelPrintOrderMutation,
   useGetPrintOrderQuery,
@@ -158,6 +159,7 @@ export function PrintingOrderDetailPage() {
         <div className="space-y-5 xl:col-span-2">
           {(can('quote') || can('revise_quote') || order.quotation) && <QuotationCard order={order} />}
           <DocumentsCard order={order} />
+          {order.order_sheets && <OrderSheetsCard order={order} />}
           {order.print_jobs.length > 0 && <PrintJobsCard order={order} />}
           <TimelineCard order={order} />
         </div>
@@ -330,7 +332,15 @@ function DocumentsCard({ order }: { order: PrintOrderDetail }) {
           <li key={f.id} className="flex flex-wrap items-start gap-3 px-4 py-3 text-sm">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-ink/5 text-xs font-semibold uppercase text-ink-muted">{f.file_type || <FileText className="h-4 w-4" />}</span>
             <div className="min-w-0 flex-1">
-              <p className="truncate font-medium">{f.original_filename}</p>
+              <p className="flex min-w-0 items-center gap-2">
+                <span className="truncate font-medium">{f.original_filename}</span>
+                {f.is_sensitive && (
+                  <Badge tone="warning">
+                    <Lock className="mr-1 inline h-3 w-3" aria-hidden />
+                    Sensitive
+                  </Badge>
+                )}
+              </p>
               <p className="text-xs text-ink-muted">{printOptionsSummary(f)}</p>
               <p className="text-xs text-ink-subtle">
                 {f.total_pages ?? '?'} pages × {f.copies} {f.copies === 1 ? 'copy' : 'copies'} · {formatBytes(f.file_size)}
@@ -340,6 +350,8 @@ function DocumentsCard({ order }: { order: PrintOrderDetail }) {
             </div>
             {f.is_deleted ? (
               <Badge tone="neutral">Deleted</Badge>
+            ) : f.hand_access === false ? (
+              <p className="max-w-[14rem] text-xs text-ink-muted">Sent to your print station. Only the printer gets this file.</p>
             ) : (
               <div className="flex gap-1">
                 {f.previewable && (
@@ -358,6 +370,72 @@ function DocumentsCard({ order }: { order: PrintOrderDetail }) {
       <Dialog open={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.file.original_filename ?? ''} description={preview ? printOptionsSummary(preview.file) : undefined} size="xl">
         {preview && <DocumentPreview file={preview.file} url={preview.url} onDownload={() => open(preview.file, 'attachment')} />}
       </Dialog>
+    </Card>
+  );
+}
+
+/** Opens a sheet PDF in a new tab to print; falls back to a download where new tabs are blocked (some in-app browsers). */
+async function openSheet(url: string, filename: string) {
+  const tab = window.open('', '_blank');
+  const blob = await fetchOrderSheet(url).catch((err) => {
+    tab?.close();
+    throw err;
+  });
+  const href = URL.createObjectURL(blob);
+  if (tab) {
+    tab.location.href = href;
+  } else {
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  setTimeout(() => URL.revokeObjectURL(href), 60_000);
+}
+
+function OrderSheetsCard({ order }: { order: PrintOrderDetail }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const sheets = order.order_sheets;
+  if (!sheets) return null;
+  const auto = order.print_jobs.some((j) => j.kind === 'COVER' || j.kind === 'BACK');
+
+  const open = async (which: 'cover' | 'back' | 'both', url: string) => {
+    setBusy(which);
+    try {
+      await openSheet(url, `${order.order_number}-${which}-sheet.pdf`);
+    } catch (err) {
+      toast.error('Could not open the order sheet', err);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader
+        title="TheNearByShop order sheets"
+        description={auto ? 'Sent to your print station with the documents. Print them again here if you need to.' : sheets.instructions}
+      />
+      <CardBody className="space-y-2">
+        {sheets.available ? (
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" leftIcon={<Printer className="h-3.5 w-3.5" />} onClick={() => open('both', sheets.both_url)} loading={busy === 'both'}>
+              Print order sheets
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => open('cover', sheets.cover_url)} loading={busy === 'cover'}>
+              Cover only
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => open('back', sheets.back_url)} loading={busy === 'back'}>
+              Back only
+            </Button>
+          </div>
+        ) : (
+          <p className="text-sm text-ink-muted">{sheets.reason}</p>
+        )}
+      </CardBody>
     </Card>
   );
 }
@@ -393,7 +471,10 @@ function PrintJobsCard({ order }: { order: PrintOrderDetail }) {
         {order.print_jobs.map((job) => (
           <li key={job.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm">
             <span className="min-w-0 flex-1">
-              <span className="block truncate">{job.file_name}</span>
+              <span className="block truncate">
+                {job.file_name}
+                {job.kind && job.kind !== 'DOCUMENT' && <span className="ml-1 text-xs text-ink-muted">({job.kind === 'COVER' ? 'goes on top' : 'goes at the bottom'})</span>}
+              </span>
               {job.station_name && <span className="block text-xs text-ink-muted">{jobStationText(job)}</span>}
             </span>
             <Badge tone={job.status === 'PRINTED' ? 'success' : job.status === 'FAILED' ? 'danger' : 'neutral'}>
@@ -587,6 +668,9 @@ function PaymentCard({ order }: { order: PrintOrderDetail }) {
           <span className="text-ink-muted">{order.quoted_amount ? 'Quoted printing' : 'Printing'}</span>
           <span className="tabular">{formatCurrency(order.subtotal_amount)}</span>
         </div>
+        {Number(order.minimum_charge ?? 0) > 0 && (
+          <p className="text-xs text-ink-muted">Includes {formatCurrency(order.minimum_charge ?? 0)} to reach your minimum order.</p>
+        )}
         <div className="flex justify-between">
           <span className="text-ink-muted">Delivery charge</span>
           <span className="tabular">{order.fulfilment_type === 'PICKUP' ? 'None (pickup)' : formatCurrency(order.delivery_fee)}</span>

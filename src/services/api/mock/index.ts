@@ -602,6 +602,7 @@ on('GET', `${PS}/orders/summary/`, ({ db }) => db.printing.summary());
 on('POST', `${PS}/orders/verify-pickup/`, ({ db, body }) => db.printing.verifyAny(body ?? {}));
 on('GET', `${PS}/orders/`, ({ db, query }) => [200, paginate(db.printing.list(query), query, 20)]);
 on('GET', `${PS}/orders/:key/`, ({ db, params }) => db.printing.detail(params.key));
+on('GET', `${PS}/orders/:key/sheets/:which/`, ({ db, params }) => db.printing.sheet(params.key, params.which));
 on('POST', `${PS}/orders/:key/jobs/:id/:jobAction/`, ({ db, params, body }) => db.printing.jobAction(params.key, Number(params.id), params.jobAction, body ?? {}));
 on('POST', `${PS}/orders/:key/files/:id/link/`, ({ db, params, body }) => db.printing.link(params.key, Number(params.id), body?.disposition ?? 'inline'));
 on('POST', `${PS}/orders/:key/:action/`, ({ db, params, body }) => db.printing.act(params.key, params.action, body ?? {}));
@@ -653,7 +654,7 @@ export function createMockAdapter(db: MockDb = createMockDb()) {
       });
       const [status, raw] = handler({ params, query, body, db, headers });
       // Clone so the store's frozen copies never alias the mock's mutable records.
-      const data = raw === null || raw === undefined ? raw : structuredClone(raw);
+      const data = raw === null || raw === undefined || raw instanceof Blob ? raw : structuredClone(raw);
       const response: AxiosResponse = { data, status, statusText: String(status), headers: {}, config: { ...config, headers: config.headers ?? new AxiosHeaders() } };
       if (status >= 400) throw new AxiosError(`Request failed with status code ${status}`, String(status), config, null, response);
       return response;
