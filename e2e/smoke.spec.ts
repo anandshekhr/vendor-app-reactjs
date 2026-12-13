@@ -358,8 +358,11 @@ test('printing: preview a customer PDF page by page inside the portal', async ({
       }),
     )
     .toBe(true);
+  await expect(page.getByText('Ink-heavy page: 2')).toBeVisible();
+  await expect(dialog.getByText('Ink-heavy', { exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Next page' }).click();
   await expect(dialog.getByText('Page 2 of 2')).toBeVisible();
+  await expect(dialog.getByText('Ink-heavy', { exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Next page' })).toBeDisabled();
   expect(errors).toEqual([]);
 });
@@ -391,7 +394,56 @@ test('printing: a paired printer prints accepted orders automatically', async ({
   await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: /Printing orders/ }).click();
   await page.getByText('PRT-NEW-PICKUP').click();
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
-  await expect(page.getByText('Waiting for Counter printer')).toBeVisible();
+  await expect(page.getByText('Waiting for Counter printer').first()).toBeVisible();
   await expect(page.getByText(/Sent to Counter printer automatically/).first()).toBeVisible();
+  // The TheNearByShop cover sheet prints first and the back sheet last.
+  await expect(page.getByText('(goes on top)')).toBeVisible();
+  await expect(page.getByText('(goes at the bottom)')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('printing: volume prices, minimum order, sensitive files and order sheets', async ({ page }) => {
+  const errors = await login(page);
+  await page.goto('/printing/settings');
+  const prices = page.getByRole('list', { name: 'Per-page prices' });
+  await expect(prices.getByText('100+ pages: ₹1.50')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Black & white A4 Single-sided' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Add volume price' }).click();
+  await dialog.getByLabel('Volume price 2 per page').fill('5');
+  await expect(dialog.getByText('A volume price should not be more than the normal price.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await dialog.getByLabel('Volume price 2 per page').fill('1');
+  await dialog.getByLabel('Extra per ink-heavy page').fill('2.5');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(prices.getByText('100+ pages: ₹1.50 · 200+ pages: ₹1.00')).toBeVisible();
+  await expect(prices.getByText(/\+₹2\.50 per ink-heavy page/)).toBeVisible();
+
+  const inkCheck = page.getByRole('checkbox', { name: /Check ink on uploaded pages/ });
+  await expect(inkCheck).toBeChecked();
+  await inkCheck.uncheck();
+  await expect(page.getByLabel('Ink-heavy threshold')).toHaveCount(0);
+  await inkCheck.check();
+  await page.getByLabel('Ink-heavy threshold').fill('2');
+  await expect(page.getByText('Ink-heavy needs a value from 5 to 95%.')).toBeVisible();
+  await page.getByLabel('Ink-heavy threshold').fill('40');
+
+  await page.getByLabel('Minimum order amount').fill('30');
+  await page.getByLabel('Sensitive fee per file').fill('10');
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Printing settings saved')).toBeVisible();
+
+  // A sensitive ID scan sent to the printer: staff can't open it, and the order sheets are listed.
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: /Printing orders/ }).click();
+  await page.getByText('PRT-QC-DELIVERY').click();
+  await expect(page.getByText('Sensitive', { exact: true })).toBeVisible();
+  await expect(page.getByText('Only the printer gets this file.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download Aadhaar_card.pdf' })).toHaveCount(0);
+  await expect(page.getByText('Cover sheet')).toBeVisible();
+
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Print order sheets' }).click();
+  await expect.poll(async () => (await popup).url()).toMatch(/^blob:/);
   expect(errors).toEqual([]);
 });

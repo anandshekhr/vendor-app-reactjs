@@ -135,3 +135,16 @@ export function jobStationText(job: Pick<PrintJob, 'station_name' | 'status'>): 
 export function stationSummary(st: Pick<PrintStation, 'supports_color' | 'supports_duplex' | 'paper_sizes'>): string {
   return [st.supports_color ? 'Colour' : 'Black & white only', st.supports_duplex ? 'double-sided' : 'single-sided', st.paper_sizes.join(', ')].join(' · ');
 }
+
+/** 1, 2, 3, 7 → "1-3, 7". */
+export function pageList(pages: number[]): string {
+  const out: string[] = [];
+  const sorted = [...pages].sort((a, b) => a - b);
+  for (let i = 0; i < sorted.length; i++) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
+    out.push(j > i ? `${sorted[i]}-${sorted[j]}` : String(sorted[i]));
+    i = j;
+  }
+  return out.join(', ');
+}
