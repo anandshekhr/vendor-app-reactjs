@@ -6,6 +6,7 @@ import { useGetOpenStatusQuery, useSetOpenStatusMutation } from '@/features/prof
 import type { ShopOpenAction, ShopOpenStatus } from '@/types/api';
 import { cn } from '@/utils/cn';
 import { formatWhen } from '@/utils/format';
+import { useCapabilities } from '@/hooks/useCapabilities';
 
 /** One line saying why the shop is open or closed right now (the switch's tooltip and screen-reader text). */
 export function openStatusLine(s: ShopOpenStatus): string {
@@ -31,6 +32,8 @@ export function ShopStatusToggle() {
   const [setStatus, { isLoading }] = useSetOpenStatusMutation();
   const [closing, setClosing] = useState(false);
   const [closeAction, setCloseAction] = useState<ShopOpenAction>('close');
+  // Staff see whether the shop is open; opening and closing it is for the owner and managers.
+  const canChange = useCapabilities().can('profile');
   if (!s) return null;
 
   const pausedForDues = s.paused_for_dues;
@@ -71,13 +74,13 @@ export function ShopStatusToggle() {
           aria-checked={open}
           aria-label="Shop open"
           aria-describedby="shop-open-status"
-          disabled={isLoading || pausedForDues}
+          disabled={isLoading || pausedForDues || !canChange}
           onClick={() => {
             if (!open) return void run('open');
             setCloseAction(canCloseUntilNext ? 'close' : 'close_until_reopened');
             setClosing(true);
           }}
-          title={`${line}${pausedForDues ? '' : open ? ' — tap to close' : ' — tap to open'}`}
+          title={`${line}${pausedForDues || !canChange ? '' : open ? ' — tap to close' : ' — tap to open'}`}
           className={cn(
             'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 shadow-inner transition-colors focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed',
             open ? 'bg-emerald-500' : pausedForDues ? 'bg-red-200 dark:bg-red-900/40' : 'bg-ink/25',

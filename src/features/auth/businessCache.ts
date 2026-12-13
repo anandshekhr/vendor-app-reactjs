@@ -1,3 +1,4 @@
+import type { TeamArea, TeamRole } from '@/types/api';
 import type { BusinessType } from './capabilities';
 
 /**
@@ -17,6 +18,11 @@ export interface BusinessSnapshot {
   longitude: number | null;
   /** The shop takes printing & photocopy orders (has a print-shop profile on the API). */
   isPrintShop?: boolean;
+  /** Who this login is in the shop. Missing on snapshots from before vendor teams: treat as owner. */
+  role?: TeamRole;
+  roleLabel?: string;
+  /** What the role may use (GET /vendor/dashboard/api/me/); missing = everything. */
+  areas?: TeamArea[];
   cachedAt: number;
 }
 

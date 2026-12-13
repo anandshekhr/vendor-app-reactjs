@@ -15,6 +15,8 @@ export interface VerifyOtpResponse {
   /** Returned by /api/v1/login/verify-otp for vendors. */
   shopId?: number | null;
   shopSlug?: string | null;
+  /** owner / manager / staff: who this login is in the shop (servers with vendor teams). */
+  teamRole?: TeamRole;
 }
 
 // ─── Vendor / shop ───────────────────────────────────────────────────────────
@@ -160,12 +162,14 @@ export interface DashboardStats {
   pending_orders: number;
   completed_orders: number;
   cancelled_orders: number;
-  revenue_today: Decimal;
-  revenue_month: Decimal;
+  /** null for team members whose role doesn't see revenue (staff). */
+  revenue_today: Decimal | null;
+  revenue_month: Decimal | null;
   total_products: number;
   low_stock_products: number;
-  wallet_balance: Decimal;
-  pending_payout: Decimal;
+  /** null for team members: the wallet is the owner's. */
+  wallet_balance: Decimal | null;
+  pending_payout: Decimal | null;
 }
 
 export interface DashboardResponse {
@@ -185,7 +189,8 @@ export interface ServiceDashboardResponse {
   total_service_bookings: number;
   scheduled_service_bookings: number;
   completed_service_bookings: number;
-  wallet_balance: Decimal;
+  /** null for team members: the wallet is the owner's. */
+  wallet_balance: Decimal | null;
   is_verified: boolean;
 }
 
@@ -1365,4 +1370,60 @@ export interface DocumentFiles {
   max_size_mb: number;
   allowed_extensions: string[];
   results: DocumentFile[];
+}
+
+// ─── Team (people besides the owner who log in to this shop) ─────────────────
+
+export type TeamRole = 'owner' | 'manager' | 'staff';
+
+/** What the portal may show this login: GET /vendor/dashboard/api/me/. The API enforces the same split. */
+export type TeamArea =
+  | 'dashboard'
+  | 'orders'
+  | 'pos'
+  | 'bookings'
+  | 'printing'
+  | 'chat'
+  | 'notifications'
+  | 'catalogue'
+  | 'inventory'
+  | 'services'
+  | 'customers'
+  | 'reports'
+  | 'coupons'
+  | 'rewards'
+  | 'store_settings'
+  | 'billing'
+  | 'wallet'
+  | 'team'
+  | 'documents';
+
+export interface TeamMe {
+  role: TeamRole;
+  role_label: string;
+  name: string;
+  phone: string;
+  vendor_id: number;
+  shop_id: number;
+  shop_name: string;
+  areas: TeamArea[];
+}
+
+export interface TeamMember {
+  id: number;
+  name: string;
+  phone: string;
+  role: Exclude<TeamRole, 'owner'>;
+  role_label: string;
+  is_active: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+}
+
+export interface TeamPayload {
+  members: TeamMember[];
+  /** Seats the shop's plan allows (besides the owner). */
+  limit: number;
+  used: number;
+  can_add: boolean;
 }

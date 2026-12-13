@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { profileApi } from '@/features/profile/api';
 import { printingApi } from '@/features/printing/api';
+import { teamApi } from '@/features/team/api';
 import { useAppDispatch, useAppSelector } from '@/hooks/store';
 import { isApiError } from '@/services/api/errors';
 import { businessLoaded, offlineSessionResumed, signedOut } from './authSlice';
@@ -24,8 +25,17 @@ export function useSessionBootstrap() {
       const meReq = dispatch(profileApi.endpoints.getMe.initiate(undefined, { forceRefetch: true }));
       // Only print shops have print settings (403 otherwise). Never blocks sign-in.
       const printReq = dispatch(printingApi.endpoints.getPrintSettings.initiate(undefined, { forceRefetch: true }));
+      // Role and areas for team members. A server without vendor teams answers 404: the login is the owner.
+      const teamReq = dispatch(teamApi.endpoints.getTeamMe.initiate(undefined, { forceRefetch: true }));
       try {
-        const [shop, me] = await Promise.all([shopReq.unwrap(), meReq.unwrap()]);
+        const [shop, me, team] = await Promise.all([
+          shopReq.unwrap(),
+          meReq.unwrap(),
+          teamReq.unwrap().catch((err) => {
+            if (isApiError(err) && err.status === 404) return null;
+            throw err;
+          }),
+        ]);
         const isPrintShop = await printReq.unwrap().then(
           () => true,
           (err) => (isApiError(err) && err.isNetworkError ? Boolean(cached?.isPrintShop) : false),
@@ -47,6 +57,9 @@ export function useSessionBootstrap() {
             latitude: loc?.latitude != null ? Number(loc.latitude) : null,
             longitude: loc?.longitude != null ? Number(loc.longitude) : null,
             isPrintShop,
+            role: team?.role ?? 'owner',
+            roleLabel: team?.role_label ?? 'Owner',
+            areas: team && team.role !== 'owner' ? team.areas : undefined,
             cachedAt: Date.now(),
           }),
         );
@@ -55,7 +68,8 @@ export function useSessionBootstrap() {
         if (isApiError(error) && error.isNetworkError && cached) {
           dispatch(offlineSessionResumed());
         } else if (isApiError(error) && error.status === 403) {
-          dispatch(signedOut('This account is not registered as a vendor with an active shop. Complete onboarding or contact support.'));
+          // A team member whose access was paused or removed also lands here.
+          dispatch(signedOut('This login has no access to an active shop. Complete onboarding, or ask the shop owner if you are on their team.'));
         } else if (isApiError(error) && error.status === 401) {
           dispatch(signedOut('Your session has expired. Please sign in again.'));
         } else if (cached) {
@@ -67,6 +81,7 @@ export function useSessionBootstrap() {
         shopReq.unsubscribe();
         meReq.unsubscribe();
         printReq.unsubscribe();
+        teamReq.unsubscribe();
       }
     })();
     return () => {
