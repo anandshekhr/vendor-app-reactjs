@@ -18,6 +18,9 @@ import type {
 
 type Result = [number, unknown];
 
+/** A 1 × 1 black PNG standing in for the counter QR image. */
+const MOCK_QR_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
 /** Smallest valid one-page PDF with the order number on it. */
 function MOCK_SHEET_PDF(orderNumber: string, which: string): string {
   const text = `TheNearByShop ${which} sheet ${orderNumber}`.replace(/[()\\]/g, '');
@@ -488,6 +491,20 @@ export function createPrintingMock() {
       return [200, st];
     },
     settings: (): Result => [200, settings],
+    /** The counter QR ("Order prints at this shop"): link, or a stand-in PNG / poster PDF. */
+    counterQr: (download?: string): Result => {
+      if (download === 'png') {
+        const bytes = Uint8Array.from(atob(MOCK_QR_PNG), (c) => c.charCodeAt(0));
+        return [200, new Blob([bytes], { type: 'image/png' })];
+      }
+      if (download === 'pdf') return [200, new Blob([MOCK_SHEET_PDF('COUNTER', 'counter poster')], { type: 'application/pdf' })];
+      return [200, {
+        url: 'https://thenearbyshop.com/print/counter/7-mock5sig2a',
+        accepts_cash: settings.accepts_cash,
+        png_url: '/api/v1/print-shop/vendor/counter-qr/?download=png',
+        poster_url: '/api/v1/print-shop/vendor/counter-qr/?download=pdf',
+      }];
+    },
     /** A one-page stand-in for the cover/back sheet PDFs. */
     sheet: (key: string, which: string): Result => {
       const o = orders.find((x) => x.id === key || x.order_number === key);

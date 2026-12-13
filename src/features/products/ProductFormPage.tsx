@@ -54,6 +54,7 @@ function fromProduct(p: ProductDetail, barcode: string | null, barcodeType: stri
     net_quantity: str(p.net_quantity),
     net_unit: p.net_unit ? String(p.net_unit) : '',
     tax_percentage: str(p.tax_percentage),
+    price_includes_gst: p.price_includes_gst ?? true,
     weight: str(p.weight),
     length: str(p.length),
     width: str(p.width),
@@ -115,6 +116,8 @@ export function ProductFormPage() {
   const productType = watch('product_type');
   const categoryId = watch('category');
   const unitId = watch('unit');
+  const includesGst = watch('price_includes_gst');
+  const taxRate = watch('tax_percentage');
   // Units follow the category (its own, else its parent's); every unit when the category sets none.
   const unitChoices = useMemo(
     () => unitsForCategory(categories.data ?? [], units.data ?? [], categoryId, unitId),
@@ -306,7 +309,16 @@ export function ProductFormPage() {
               <Field label="GST %" error={errors.tax_percentage?.message}>
                 <Input inputMode="decimal" {...register('tax_percentage')} />
               </Field>
-              <span className="hidden sm:block" />
+              <div className="flex flex-col justify-end gap-1 pb-1">
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox {...register('price_includes_gst')} /> Price includes GST
+                </label>
+                <p className="text-xs text-ink-subtle">
+                  {includesGst
+                    ? 'Customers see “Inclusive of GST”.'
+                    : `GST is added at checkout${taxRate ? ` (+ ${taxRate}%)` : ''}.`}
+                </p>
+              </div>
               <Field label="Discount type" error={errors.discount_type?.message}>
                 <Select {...register('discount_type')}>
                   <option value="">No discount</option>
