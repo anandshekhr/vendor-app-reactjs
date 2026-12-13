@@ -150,6 +150,9 @@ function makeOrder(n: number, status: PrintOrderStatus, fulfilment: PrintFulfilm
         computed_price: subtotal,
         previewable: n % 2 === 1,
         is_deleted: false,
+        // The PDFs have a full-page figure on page 2.
+        ink_heavy_pages: n % 2 ? [2] : [],
+        ink_checked: n % 2 === 1,
       },
     ],
     print_jobs: [],
@@ -212,11 +215,12 @@ export function createPrintingMock() {
     sensitive_fee_per_file: '0.00',
     sensitive_fee_per_page: '0.00',
     print_order_sheets: true,
+    heavy_ink_threshold: 30,
   };
   let nextCardId = 3;
   let rateCards: PrintRateCard[] = [
-    { id: 1, color_mode: 'BW', paper_size: 'A4', sided: 'SINGLE', binding: 'NONE', price_per_page: '2.00', binding_fee: '0.00', volume_tiers: [{ min_pages: 100, price_per_page: '1.50' }], is_active: true },
-    { id: 2, color_mode: 'COLOR', paper_size: 'A4', sided: 'SINGLE', binding: 'NONE', price_per_page: '10.00', binding_fee: '0.00', volume_tiers: [], is_active: true },
+    { id: 1, color_mode: 'BW', paper_size: 'A4', sided: 'SINGLE', binding: 'NONE', price_per_page: '2.00', binding_fee: '0.00', volume_tiers: [{ min_pages: 100, price_per_page: '1.50' }], heavy_page_fee: '1.00', is_active: true },
+    { id: 2, color_mode: 'COLOR', paper_size: 'A4', sided: 'SINGLE', binding: 'NONE', price_per_page: '10.00', binding_fee: '0.00', volume_tiers: [], heavy_page_fee: '0.00', is_active: true },
   ];
 
   const orders: MockPrintOrder[] = [

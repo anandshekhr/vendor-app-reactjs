@@ -1035,6 +1035,10 @@ export interface PrintOrderFile {
   is_sensitive?: boolean;
   /** False once a sensitive file was sent to a print station: only the print agent gets it. */
   hand_access?: boolean;
+  /** Printed pages at or above the shop's ink threshold (photos, figures): charged the rate card's heavy_page_fee. */
+  ink_heavy_pages?: number[];
+  /** False when the ink check couldn't cover every page (Word/PowerPoint/Excel, unreadable or very long files). */
+  ink_checked?: boolean;
 }
 
 export interface PrintOrderHistoryEntry {
@@ -1206,6 +1210,8 @@ export interface PrintShopSettings {
   sensitive_fee_per_page?: Decimal;
   /** Print the TheNearByShop cover and back sheets with delivery and pickup orders. */
   print_order_sheets?: boolean;
+  /** Ink coverage (%) from which a page counts as ink-heavy. A page of text is about 5-10%. */
+  heavy_ink_threshold?: number;
 }
 
 /** From `min_pages` printed pages (on this card, across the order) every page costs `price_per_page`. */
@@ -1223,6 +1229,8 @@ export interface PrintRateCard {
   price_per_page: Decimal;
   binding_fee: Decimal;
   volume_tiers?: PrintVolumeTier[];
+  /** Extra per printed ink-heavy page (images, figures, dark backgrounds). */
+  heavy_page_fee?: Decimal;
   is_active: boolean;
   created_at?: ISODateTime;
 }

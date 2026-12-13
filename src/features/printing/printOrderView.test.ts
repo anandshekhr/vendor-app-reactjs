@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FULFILMENT_STEPS, formatBytes, parsePickupInput, jobStationText, printOptionsSummary, selectedPages, stationSummary, stepIndex } from './printOrderView';
+import { FULFILMENT_STEPS, formatBytes, parsePickupInput, jobStationText, pageList, printOptionsSummary, selectedPages, stationSummary, stepIndex } from './printOrderView';
 
 describe('printing order view helpers', () => {
   it('follows separate steps for pickup and delivery', () => {
@@ -51,5 +51,11 @@ describe('print station helpers', () => {
   });
   it('summarises what a printer can do', () => {
     expect(stationSummary({ supports_color: false, supports_duplex: true, paper_sizes: ['A4', 'A3'] })).toBe('Black & white only · double-sided · A4, A3');
+  });
+
+  it('lists pages compactly', () => {
+    expect(pageList([7, 1, 2, 3])).toBe('1-3, 7');
+    expect(pageList([4])).toBe('4');
+    expect(pageList([])).toBe('');
   });
 });
