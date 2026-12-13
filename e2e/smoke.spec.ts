@@ -358,8 +358,11 @@ test('printing: preview a customer PDF page by page inside the portal', async ({
       }),
     )
     .toBe(true);
+  await expect(page.getByText('Ink-heavy page: 2')).toBeVisible();
+  await expect(dialog.getByText('Ink-heavy', { exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Next page' }).click();
   await expect(dialog.getByText('Page 2 of 2')).toBeVisible();
+  await expect(dialog.getByText('Ink-heavy', { exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Next page' })).toBeDisabled();
   expect(errors).toEqual([]);
 });
@@ -411,8 +414,19 @@ test('printing: volume prices, minimum order, sensitive files and order sheets',
   await expect(dialog.getByText('A volume price should not be more than the normal price.')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
   await dialog.getByLabel('Volume price 2 per page').fill('1');
+  await dialog.getByLabel('Extra per ink-heavy page').fill('2.5');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(prices.getByText('100+ pages: ₹1.50 · 200+ pages: ₹1.00')).toBeVisible();
+  await expect(prices.getByText(/\+₹2\.50 per ink-heavy page/)).toBeVisible();
+
+  const inkCheck = page.getByRole('checkbox', { name: /Check ink on uploaded pages/ });
+  await expect(inkCheck).toBeChecked();
+  await inkCheck.uncheck();
+  await expect(page.getByLabel('Ink-heavy threshold')).toHaveCount(0);
+  await inkCheck.check();
+  await page.getByLabel('Ink-heavy threshold').fill('2');
+  await expect(page.getByText('Ink-heavy needs a value from 5 to 95%.')).toBeVisible();
+  await page.getByLabel('Ink-heavy threshold').fill('40');
 
   await page.getByLabel('Minimum order amount').fill('30');
   await page.getByLabel('Sensitive fee per file').fill('10');

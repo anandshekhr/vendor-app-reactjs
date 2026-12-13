@@ -43,6 +43,9 @@ function SettingsCard() {
   if (isLoading || !form) return <Skeleton className="h-96 w-full" />;
   const set = <K extends keyof PrintShopSettings>(key: K, value: PrintShopSettings[K]) => setForm({ ...form, [key]: value });
   const invalid = !form.supports_pickup && !form.supports_delivery;
+  const threshold = Number(form.heavy_ink_threshold ?? 30);
+  const inkOn = form.check_ink_coverage ?? false;
+  const badThreshold = inkOn && !Number.isInteger(threshold) || threshold < 5 || threshold > 95;
   const badMoney = [form.minimum_order_amount, form.sensitive_fee_per_file, form.sensitive_fee_per_page].some((v) => !moneyValid(v));
 
   const submit = async () => {
@@ -61,6 +64,8 @@ function SettingsCard() {
         sensitive_fee_per_file: money(form.sensitive_fee_per_file),
         sensitive_fee_per_page: money(form.sensitive_fee_per_page),
         print_order_sheets: form.print_order_sheets ?? true,
+        check_ink_coverage: inkOn,
+        heavy_ink_threshold: Number(form.heavy_ink_threshold ?? 30),
       }).unwrap();
       toast.success('Printing settings saved');
     } catch (err) {
@@ -68,9 +73,9 @@ function SettingsCard() {
     }
   };
 
-  const toggle = (key: 'is_accepting_orders' | 'auto_accept_orders' | 'supports_pickup' | 'supports_delivery' | 'accepts_cash' | 'print_order_sheets', label: string, hint: string) => (
+  const toggle = (key: 'is_accepting_orders' | 'auto_accept_orders' | 'supports_pickup' | 'supports_delivery' | 'accepts_cash' | 'print_order_sheets' | 'check_ink_coverage', label: string, hint: string) => (
     <label className="flex items-start gap-3 py-2">
-      <Checkbox checked={form[key] ?? true} onChange={(e) => set(key, e.target.checked)} className="mt-0.5" />
+      <Checkbox checked={form[key] ?? key !== 'check_ink_coverage'} onChange={(e) => set(key, e.target.checked)} className="mt-0.5" />
       <span>
         <span className="block text-sm font-medium">{label}</span>
         <span className="block text-xs text-ink-muted">{hint}</span>
@@ -88,6 +93,7 @@ function SettingsCard() {
         {toggle('accepts_cash', 'Accept cash', 'Customers may pay in cash at pickup, or to the delivery partner.')}
         {toggle('auto_accept_orders', 'Accept fully priced orders automatically', 'Quoted orders always wait for your price.')}
         {toggle('print_order_sheets', 'Print TheNearByShop order sheets', 'A cover sheet with the order details goes on top of every delivery and pickup bundle, and a back sheet at the bottom. With automatic printing they print by themselves.')}
+        {toggle('check_ink_coverage', 'Check ink on uploaded pages', 'Each page of an uploaded PDF or photo is measured, so pages full of pictures or dark backgrounds can cost the extra you set on each price. Word, PowerPoint and Excel files are not checked.')}
         {invalid && <p className="text-sm text-red-600">Offer at least one of self pickup or home delivery.</p>}
         <div className="grid gap-3 pt-2 sm:grid-cols-3">
           <Field label="Delivery radius (km)">
@@ -108,7 +114,11 @@ function SettingsCard() {
           <Field label="Sensitive page fee (₹)" hint="Per printed page of a sensitive file.">
             <Input inputMode="decimal" aria-label="Sensitive fee per page" value={String(form.sensitive_fee_per_page ?? '0')} onChange={(e) => set('sensitive_fee_per_page', e.target.value)} />
           </Field>
+          {inkOn && <Field label="Ink-heavy from (%)" hint="Pages with at least this much ink cost each price's ink-heavy extra. Text is about 5-10%, a big picture 30-45%.">
+            <Input inputMode="numeric" aria-label="Ink-heavy threshold" value={String(form.heavy_ink_threshold ?? 30)} onChange={(e) => set('heavy_ink_threshold', Number(e.target.value.replace(/\D/g, '')) || 0)} />
+          </Field>}
           {badMoney && <p className="text-sm text-red-600 sm:col-span-3">Enter amounts like 20 or 2.50.</p>}
+          {badThreshold && <p className="text-sm text-red-600 sm:col-span-3">Ink-heavy needs a value from 5 to 95%.</p>}
           <Field label="Pickup instructions" className="sm:col-span-3" hint="Shown to customers collecting from your shop.">
             <Input value={form.pickup_instructions} maxLength={255} onChange={(e) => set('pickup_instructions', e.target.value)} placeholder="e.g. Counter 2, next to the stationery shelf" />
           </Field>
@@ -119,7 +129,7 @@ function SettingsCard() {
         <p className="text-xs text-ink-subtle">
           Sensitive files are deleted as soon as the order closes. Once one is sent to your print station, only the printer gets it: staff can’t open it on screen.
         </p>
-        <Button onClick={submit} loading={state.isLoading} disabled={invalid || badMoney || form.turnaround_minutes_min > form.turnaround_minutes_max}>
+        <Button onClick={submit} loading={state.isLoading} disabled={invalid || badMoney || badThreshold || form.turnaround_minutes_min > form.turnaround_minutes_max}>
           Save settings
         </Button>
       </CardBody>
@@ -152,10 +162,11 @@ export function cleanTiers(tiers: PrintVolumeTier[]): PrintVolumeTier[] {
     .sort((a, b) => a.min_pages - b.min_pages);
 }
 
-const emptyCard: Partial<PrintRateCard> = { color_mode: 'BW', paper_size: 'A4', sided: 'SINGLE', binding: 'NONE', price_per_page: '', binding_fee: '0', volume_tiers: [], is_active: true };
+const emptyCard: Partial<PrintRateCard> = { color_mode: 'BW', paper_size: 'A4', sided: 'SINGLE', binding: 'NONE', price_per_page: '', binding_fee: '0', volume_tiers: [], heavy_page_fee: '0', is_active: true };
 
 function RateCardsCard() {
   const toast = useToast();
+  const inkOn = useGetPrintSettingsQuery().data?.check_ink_coverage ?? false;
   const { data, isLoading, error, refetch } = useListRateCardsQuery();
   const [saveCard, saveState] = useSaveRateCardMutation();
   const [deleteCard, deleteState] = useDeleteRateCardMutation();
@@ -165,14 +176,14 @@ function RateCardsCard() {
   const priceValid = (v: unknown) => /^\d+(\.\d{1,2})?$/.test(String(v ?? '').trim());
   const tiers = editing?.volume_tiers ?? [];
   const tiersError = editing ? tierProblem(tiers, editing.price_per_page) : '';
-  const canSave = editing && priceValid(editing.price_per_page) && Number(editing.price_per_page) > 0 && (editing.binding === 'NONE' || priceValid(editing.binding_fee)) && !tiersError;
+  const canSave = editing && priceValid(editing.price_per_page) && Number(editing.price_per_page) > 0 && (editing.binding === 'NONE' || priceValid(editing.binding_fee)) && moneyValid(editing.heavy_page_fee) && !tiersError;
   const setTier = (i: number, patch: Partial<PrintVolumeTier>) =>
     editing && setEditing({ ...editing, volume_tiers: tiers.map((t, k) => (k === i ? { ...t, ...patch } : t)) });
 
   const submit = async () => {
     if (!editing) return;
     try {
-      await saveCard({ ...editing, binding_fee: editing.binding === 'NONE' ? '0' : editing.binding_fee, volume_tiers: cleanTiers(tiers) }).unwrap();
+      await saveCard({ ...editing, binding_fee: editing.binding === 'NONE' ? '0' : editing.binding_fee, volume_tiers: cleanTiers(tiers), heavy_page_fee: money(editing.heavy_page_fee) }).unwrap();
       toast.success('Price saved');
       setEditing(null);
     } catch (err) {
@@ -210,6 +221,7 @@ function RateCardsCard() {
                 <p className="text-xs text-ink-subtle">
                   {BINDING[c.binding]}
                   {c.binding !== 'NONE' && ` (+${formatCurrency(c.binding_fee)} per copy)`}
+                  {Number(c.heavy_page_fee ?? 0) > 0 && ` · +${formatCurrency(c.heavy_page_fee ?? 0)} per ink-heavy page`}
                 </p>
                 {!!c.volume_tiers?.length && (
                   <p className="text-xs text-ink-muted">
@@ -282,6 +294,12 @@ function RateCardsCard() {
               <Field label="Binding charge per copy (₹)">
                 <Input inputMode="decimal" value={String(editing.binding_fee ?? '')} onChange={(e) => setEditing({ ...editing, binding_fee: e.target.value })} />
               </Field>
+            )}
+            <Field label="Extra per ink-heavy page (₹)" hint="Pages full of pictures, figures or dark backgrounds, checked automatically when the customer uploads. 0 for no extra.">
+              <Input inputMode="decimal" aria-label="Extra per ink-heavy page" value={String(editing.heavy_page_fee ?? '0')} onChange={(e) => setEditing({ ...editing, heavy_page_fee: e.target.value })} />
+            </Field>
+            {!inkOn && (
+              <p className="text-xs text-amber-700 sm:col-span-2 dark:text-amber-300">Turn on “Check ink on uploaded pages” in Order options for the ink-heavy extra to apply.</p>
             )}
             <fieldset className="space-y-2 sm:col-span-2">
               <legend className="text-sm font-medium">Volume prices</legend>

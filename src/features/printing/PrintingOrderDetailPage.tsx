@@ -27,7 +27,7 @@ import {
 import { FulfilmentBadge, PrintStatusBadge } from './PrintBadges';
 import { CustomerContact } from '@/components/feedback/CustomerContact';
 import { PickupVerifyPanel } from './PickupVerifyPanel';
-import { DELIVERY_STATE_TEXT, FULFILMENT_STEPS, formatBytes, jobStationText, printOptionsSummary, stepIndex } from './printOrderView';
+import { DELIVERY_STATE_TEXT, FULFILMENT_STEPS, formatBytes, jobStationText, pageList, printOptionsSummary, stepIndex } from './printOrderView';
 
 type ReasonKind = 'reject' | 'cancel' | 'clarify' | null;
 
@@ -346,6 +346,14 @@ function DocumentsCard({ order }: { order: PrintOrderDetail }) {
                 {f.total_pages ?? '?'} pages × {f.copies} {f.copies === 1 ? 'copy' : 'copies'} · {formatBytes(f.file_size)}
                 {Number(f.computed_price) > 0 && ` · ${formatCurrency(f.computed_price)}`}
               </p>
+              {!!f.ink_heavy_pages?.length && (
+                <p className="text-xs text-ink-muted">
+                  Ink-heavy {f.ink_heavy_pages.length === 1 ? 'page' : 'pages'}: {pageList(f.ink_heavy_pages)}
+                </p>
+              )}
+              {f.ink_checked === false && ['pdf', 'jpg', 'jpeg', 'png', 'webp'].includes(f.file_type) && (
+                <p className="text-xs text-ink-subtle">Ink wasn’t checked on every page, so no ink-heavy extra for the rest.</p>
+              )}
               {f.special_instructions && <p className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-900 dark:bg-amber-900/20 dark:text-amber-100">“{f.special_instructions}”</p>}
             </div>
             {f.is_deleted ? (
