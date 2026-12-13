@@ -4,11 +4,12 @@
  * bundled into the request path unless explicitly enabled.
  *
  * Switch business type with: localStorage.setItem('tnbs.mock.type', 'service' | 'hybrid'); then reload.
+ * Sign in as a team member with: localStorage.setItem('tnbs.mock.role', 'manager' | 'staff'); then reload.
  */
 import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import { installMockAdapter } from '../client';
 import { MOCK_RAZORPAY_KEY } from '../../payments/razorpay';
-import type { ApplicantApplication, ProductSubscriptionRow } from '@/types/api';
+import type { ApplicantApplication, ProductSubscriptionRow, TeamArea, TeamMember, TeamRole } from '@/types/api';
 import { createMockDb, type MockDb } from './data';
 
 type Handler = (ctx: { params: Record<string, string>; query: URLSearchParams; body: any; db: MockDb; headers: Record<string, string> }) => [number, unknown];
@@ -50,6 +51,67 @@ on('POST', '/api/v2/notifications/device/deactivate/', () => [200, { success: tr
 
 // ─── Vendor ───
 on('GET', '/api/v2/vendors/me/', ({ db }) => [200, db.me]);
+
+// ─── Team (mirrors vendor_dashboard/api/team.py) ───
+const TEAM_AREAS: TeamArea[] = ['dashboard', 'orders', 'pos', 'bookings', 'printing', 'chat', 'notifications', 'catalogue', 'inventory', 'services', 'customers', 'reports', 'coupons', 'rewards', 'store_settings', 'billing', 'wallet', 'team', 'documents'];
+const OWNER_ONLY_AREAS: TeamArea[] = ['billing', 'wallet', 'team', 'documents'];
+const STAFF_AREAS: TeamArea[] = ['dashboard', 'orders', 'pos', 'bookings', 'printing', 'chat', 'notifications'];
+function mockRole(): TeamRole {
+  try {
+    const r = localStorage.getItem('tnbs.mock.role');
+    return r === 'manager' || r === 'staff' ? r : 'owner';
+  } catch {
+    return 'owner';
+  }
+}
+const ROLE_LABEL: Record<TeamRole, string> = { owner: 'Owner', manager: 'Manager', staff: 'Staff' };
+const TEAM_LIMIT = 3;
+const team: TeamMember[] = [
+  { id: 1, name: 'Asha Verma', phone: '+919811111111', role: 'manager', role_label: 'Manager', is_active: true, last_seen_at: new Date(Date.now() - 3600_000).toISOString(), created_at: '2026-11-02T10:00:00Z' },
+  { id: 2, name: 'Ravi Kumar', phone: '+919822222222', role: 'staff', role_label: 'Staff', is_active: true, last_seen_at: null, created_at: '2026-11-20T10:00:00Z' },
+];
+const teamPayload = () => {
+  const used = team.length; // paused members keep their seat, as on the API
+  return { members: team, limit: TEAM_LIMIT, used, can_add: used < TEAM_LIMIT };
+};
+const ownerOnly: [number, unknown] = [403, { detail: "Your role can't use this. Ask the shop owner." }];
+on('GET', '/vendor/dashboard/api/me/', ({ db }) => {
+  const role = mockRole();
+  const areas = role === 'owner' ? TEAM_AREAS : role === 'manager' ? TEAM_AREAS.filter((a) => !OWNER_ONLY_AREAS.includes(a)) : STAFF_AREAS;
+  return [200, { role, role_label: ROLE_LABEL[role], name: role === 'owner' ? db.me.business_name : 'Asha Verma', phone: '+919876543210', vendor_id: 1, shop_id: 1, shop_name: 'Shop', areas }];
+});
+on('GET', '/vendor/dashboard/api/team/', () => (mockRole() === 'owner' ? [200, teamPayload()] : ownerOnly));
+on('POST', '/vendor/dashboard/api/team/', ({ body }) => {
+  if (mockRole() !== 'owner') return ownerOnly;
+  const digits = String(body?.phone ?? '').replace(/\D/g, '').slice(-10);
+  if (!/^[6-9]\d{9}$/.test(digits)) return [400, { phone: 'Enter a 10-digit Indian mobile number.' }];
+  if (digits === '9876543210') return [400, { phone: "That's your own number: you are already the owner." }];
+  if (team.some((m) => m.phone.endsWith(digits))) return [400, { phone: 'This number is already in your team.' }];
+  if (!teamPayload().can_add) return [400, { detail: `Your plan allows ${TEAM_LIMIT} team members.`, code: 'team_limit' }];
+  const role = body?.role === 'manager' ? 'manager' : 'staff';
+  const member: TeamMember = { id: Math.max(0, ...team.map((m) => m.id)) + 1, name: String(body?.name ?? '').trim(), phone: `+91${digits}`, role, role_label: ROLE_LABEL[role], is_active: true, last_seen_at: null, created_at: new Date().toISOString() };
+  team.push(member);
+  return [201, member];
+});
+on('PATCH', '/vendor/dashboard/api/team/:id/', ({ params, body }) => {
+  if (mockRole() !== 'owner') return ownerOnly;
+  const m = team.find((x) => x.id === Number(params.id));
+  if (!m) return [404, { detail: 'Not found.' }];
+  if (typeof body?.name === 'string') m.name = body.name;
+  if (body?.role === 'manager' || body?.role === 'staff') {
+    m.role = body.role;
+    m.role_label = ROLE_LABEL[m.role];
+  }
+  if (typeof body?.is_active === 'boolean') m.is_active = body.is_active;
+  return [200, m];
+});
+on('DELETE', '/vendor/dashboard/api/team/:id/', ({ params }) => {
+  if (mockRole() !== 'owner') return ownerOnly;
+  const i = team.findIndex((x) => x.id === Number(params.id));
+  if (i < 0) return [404, { detail: 'Not found.' }];
+  team.splice(i, 1);
+  return [204, null];
+});
 on('GET', '/vendor/dashboard/api/store/profile/', ({ db }) => {
   db.shopCategories(); // keeps business_type/categories on the profile in step
   return [200, { ...db.shop, paused_for_dues: db.billingPaused() }];
@@ -602,6 +664,7 @@ on('GET', `${PS}/orders/summary/`, ({ db }) => db.printing.summary());
 on('POST', `${PS}/orders/verify-pickup/`, ({ db, body }) => db.printing.verifyAny(body ?? {}));
 on('GET', `${PS}/orders/`, ({ db, query }) => [200, paginate(db.printing.list(query), query, 20)]);
 on('GET', `${PS}/orders/:key/`, ({ db, params }) => db.printing.detail(params.key));
+on('GET', `${PS}/orders/:key/sheets/:which/`, ({ db, params }) => db.printing.sheet(params.key, params.which));
 on('POST', `${PS}/orders/:key/jobs/:id/:jobAction/`, ({ db, params, body }) => db.printing.jobAction(params.key, Number(params.id), params.jobAction, body ?? {}));
 on('POST', `${PS}/orders/:key/files/:id/link/`, ({ db, params, body }) => db.printing.link(params.key, Number(params.id), body?.disposition ?? 'inline'));
 on('POST', `${PS}/orders/:key/:action/`, ({ db, params, body }) => db.printing.act(params.key, params.action, body ?? {}));
@@ -653,7 +716,7 @@ export function createMockAdapter(db: MockDb = createMockDb()) {
       });
       const [status, raw] = handler({ params, query, body, db, headers });
       // Clone so the store's frozen copies never alias the mock's mutable records.
-      const data = raw === null || raw === undefined ? raw : structuredClone(raw);
+      const data = raw === null || raw === undefined || raw instanceof Blob ? raw : structuredClone(raw);
       const response: AxiosResponse = { data, status, statusText: String(status), headers: {}, config: { ...config, headers: config.headers ?? new AxiosHeaders() } };
       if (status >= 400) throw new AxiosError(`Request failed with status code ${status}`, String(status), config, null, response);
       return response;

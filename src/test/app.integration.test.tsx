@@ -370,3 +370,48 @@ describe('subscriptions', () => {
     expect(await within(await screen.findByRole('table')).findByText('Kabir Singh')).toBeInTheDocument();
   });
 });
+
+describe('vendor team', () => {
+  it('owner adds a staff member within the plan limit', async () => {
+    const user = userEvent.setup();
+    renderApp('/team', { authenticated: true });
+    expect(await screen.findByText('Asha Verma')).toBeInTheDocument();
+    expect(screen.getByText(/of 3/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add member' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/^Name/), 'Meena');
+    await user.type(within(dialog).getByLabelText(/^Mobile number/), '98765 43210');
+    await user.click(within(dialog).getByRole('button', { name: 'Add member' }));
+    expect(await within(dialog).findByText("That's your own number: you are already the owner.")).toBeInTheDocument();
+    await user.clear(within(dialog).getByLabelText(/^Mobile number/));
+    await user.type(within(dialog).getByLabelText(/^Mobile number/), '9833333333');
+    await user.click(within(dialog).getByRole('button', { name: 'Add member' }));
+    expect(await screen.findByText('Meena')).toBeInTheDocument();
+    expect(await screen.findByText(/team limit is reached/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add member' })).toBeDisabled();
+  });
+
+  it('staff see the counter work only', async () => {
+    localStorage.setItem('tnbs.mock.role', 'staff');
+    try {
+      renderApp('/dashboard', { authenticated: true });
+      const nav = await screen.findByRole('navigation', { name: 'Main navigation' });
+      await waitFor(() => expect(within(nav).getByRole('link', { name: 'Point of Sale' })).toBeInTheDocument());
+      for (const hidden of ['Wallet', 'Team', 'Products', 'Reports']) expect(within(nav).queryByRole('link', { name: hidden })).toBeNull();
+      expect(screen.queryByText('Wallet balance')).toBeNull();
+      expect(screen.queryByText('Revenue today')).toBeNull();
+    } finally {
+      localStorage.removeItem('tnbs.mock.role');
+    }
+  });
+
+  it('tells staff a section is for the owner', async () => {
+    localStorage.setItem('tnbs.mock.role', 'staff');
+    try {
+      renderApp('/wallet', { authenticated: true });
+      expect(await screen.findByText('Not available to staff')).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem('tnbs.mock.role');
+    }
+  });
+});

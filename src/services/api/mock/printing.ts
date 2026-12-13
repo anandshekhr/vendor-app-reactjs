@@ -9,6 +9,7 @@ import type {
   PrintDeliveryBlock,
   PrintFulfilmentType,
   PrintOrderDetail,
+  PrintOrderSheets,
   PrintOrderStatus,
   PrintRateCard,
   PrintShopSettings,
@@ -16,6 +17,28 @@ import type {
 } from '@/types/api';
 
 type Result = [number, unknown];
+
+/** Smallest valid one-page PDF with the order number on it. */
+function MOCK_SHEET_PDF(orderNumber: string, which: string): string {
+  const text = `TheNearByShop ${which} sheet ${orderNumber}`.replace(/[()\\]/g, '');
+  const stream = `BT /F1 18 Tf 60 760 Td (${text}) Tj ET`;
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objs.forEach((o, i) => {
+    offsets.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`;
+  return `${pdf}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+}
 
 const LABEL: Record<PrintOrderStatus, string> = {
   CREATED: 'Draft',
@@ -127,6 +150,9 @@ function makeOrder(n: number, status: PrintOrderStatus, fulfilment: PrintFulfilm
         computed_price: subtotal,
         previewable: n % 2 === 1,
         is_deleted: false,
+        // The PDFs have a full-page figure on page 2.
+        ink_heavy_pages: n % 2 ? [2] : [],
+        ink_checked: n % 2 === 1,
       },
     ],
     print_jobs: [],
@@ -185,11 +211,17 @@ export function createPrintingMock() {
     turnaround_minutes_max: 120,
     max_files_per_order: 10,
     max_file_size_mb: 25,
+    minimum_order_amount: '0.00',
+    sensitive_fee_per_file: '0.00',
+    sensitive_fee_per_page: '0.00',
+    print_order_sheets: true,
+    check_ink_coverage: true,
+    heavy_ink_threshold: 30,
   };
   let nextCardId = 3;
   let rateCards: PrintRateCard[] = [
-    { id: 1, color_mode: 'BW', paper_size: 'A4', sided: 'SINGLE', binding: 'NONE', price_per_page: '2.00', binding_fee: '0.00', is_active: true },
-    { id: 2, color_mode: 'COLOR', paper_size: 'A4', sided: 'SINGLE', binding: 'NONE', price_per_page: '10.00', binding_fee: '0.00', is_active: true },
+    { id: 1, color_mode: 'BW', paper_size: 'A4', sided: 'SINGLE', binding: 'NONE', price_per_page: '2.00', binding_fee: '0.00', volume_tiers: [{ min_pages: 100, price_per_page: '1.50' }], heavy_page_fee: '1.00', is_active: true },
+    { id: 2, color_mode: 'COLOR', paper_size: 'A4', sided: 'SINGLE', binding: 'NONE', price_per_page: '10.00', binding_fee: '0.00', volume_tiers: [], heavy_page_fee: '0.00', is_active: true },
   ];
 
   const orders: MockPrintOrder[] = [
@@ -218,12 +250,38 @@ export function createPrintingMock() {
     makeOrder(7, 'COMPLETED', 'PICKUP', { order_number: 'PRT-DONE' }),
     makeOrder(8, 'RECEIVED', 'PICKUP', { order_number: 'PRT-CONFIRMED' }),
   ];
+  // A sensitive ID card scan: sent to the print station, so staff can't open it on screen.
+  const qc = orders[2];
+  qc.files.push({ ...qc.files[0], id: 32, original_filename: 'Aadhaar_card.pdf', file_type: 'pdf', mime_type: 'application/pdf', copies: 1, total_pages: 1, binding: 'NONE', page_range: '', computed_price: '12.00', previewable: true, is_sensitive: true, hand_access: false });
+  qc.print_jobs.push(
+    { id: 390, kind: 'COVER', file_id: null, file_name: 'Cover sheet', status: 'PRINTED', printer_name: 'HP LaserJet M1136', retry_count: 0, last_error: '', printed_at: iso(11), station_name: 'Counter printer' },
+    { id: 391, kind: 'DOCUMENT', file_id: 32, file_name: 'Aadhaar_card.pdf', status: 'PRINTED', printer_name: 'HP LaserJet M1136', retry_count: 0, last_error: '', printed_at: iso(10), station_name: 'Counter printer' },
+    { id: 392, kind: 'BACK', file_id: null, file_name: 'Back sheet', status: 'PRINTED', printer_name: 'HP LaserJet M1136', retry_count: 0, last_error: '', printed_at: iso(10), station_name: 'Counter printer' },
+  );
 
   const find = (id: string) => orders.find((o) => o.id === id);
   const view = (o: MockPrintOrder): PrintOrderDetail => {
     const rest = { ...o };
     delete rest._code;
-    return { ...rest, allowed_actions: allowedActions(o) };
+    return { ...rest, minimum_charge: rest.minimum_charge ?? '0.00', order_sheets: orderSheets(o), allowed_actions: allowedActions(o) };
+  };
+  /** Like order_sheet_service: delivery and pickup orders, once accepted, unless the shop turned sheets off. */
+  const orderSheets = (o: MockPrintOrder): PrintOrderSheets | null => {
+    if (!settings.print_order_sheets || !['DELIVERY', 'PICKUP'].includes(o.fulfilment_type)) return null;
+    const problem = ['NEW_REQUEST', 'QUOTATION_PENDING', 'PAYMENT_PENDING'].includes(o.status)
+      ? 'Accept the order first.'
+      : ['CANCELLED', 'REJECTED'].includes(o.status)
+        ? 'This order was cancelled or rejected.'
+        : '';
+    const base = `/api/v1/print-shop/vendor/orders/${o.id}/sheets`;
+    return {
+      available: !problem,
+      reason: problem,
+      cover_url: `${base}/cover/`,
+      back_url: `${base}/back/`,
+      both_url: `${base}/both/`,
+      instructions: 'Print the cover sheet first and put it on top of the bundle; the back sheet goes at the bottom.',
+    };
   };
   const move = (o: MockPrintOrder, to: PrintOrderStatus, note = '') => {
     o.history = [{ from_status: o.status, to_status: to, to_status_display: LABEL[to], note, is_override: false, created_at: new Date().toISOString() }, ...o.history];
@@ -287,6 +345,13 @@ export function createPrintingMock() {
       if (!printable) continue;
       Object.assign(job, { station_name: st.name, released_at: new Date().toISOString(), printer_name: st.printer_name });
       sent++;
+    }
+    if (sent && settings.print_order_sheets && !o.print_jobs.some((j) => j.kind === 'COVER')) {
+      const sheet = (kind: 'COVER' | 'BACK', id: number) => ({
+        id, kind, file_id: null, file_name: kind === 'COVER' ? 'Cover sheet' : 'Back sheet', status: 'QUEUED' as const, printer_name: st.printer_name,
+        retry_count: 0, last_error: '', printed_at: null, station_name: st.name, released_at: new Date().toISOString(),
+      });
+      o.print_jobs = [sheet('COVER', Date.now()), ...o.print_jobs, sheet('BACK', Date.now() + 1)];
     }
     if (sent) move(o, 'PRINTING', `Sent to ${st.name} automatically.`);
   }
@@ -423,6 +488,14 @@ export function createPrintingMock() {
       return [200, st];
     },
     settings: (): Result => [200, settings],
+    /** A one-page stand-in for the cover/back sheet PDFs. */
+    sheet: (key: string, which: string): Result => {
+      const o = orders.find((x) => x.id === key || x.order_number === key);
+      const sheets = o && orderSheets(o);
+      if (!o || !sheets || !['cover', 'back', 'both'].includes(which)) return [404, { detail: 'Not found.' }];
+      if (!sheets.available) return [409, { detail: sheets.reason }];
+      return [200, new Blob([MOCK_SHEET_PDF(o.order_number, which)], { type: 'application/pdf' })];
+    },
     updateSettings: (body: Partial<PrintShopSettings>): Result => {
       Object.assign(settings, body);
       return [200, settings];

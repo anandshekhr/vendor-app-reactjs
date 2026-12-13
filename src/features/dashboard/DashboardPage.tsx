@@ -109,6 +109,10 @@ function ProductDashboard() {
   const { data, isLoading, error, refetch } = useGetDashboardQuery();
   const orders = useListOrdersQuery({ page: 1 });
   const stats = data?.stats;
+  // Team members: staff don't see revenue, and the wallet is the owner's (the API leaves those fields null).
+  const { can } = useCapabilities();
+  const showRevenue = can('reports');
+  const showWallet = can('wallet');
   const series = useMemo(() => sliceDailySales(data?.daily_sales ?? [], range), [data, range]);
   const seriesTotal = sumSeries(series);
   const dispatch = useAppDispatch();
@@ -129,8 +133,12 @@ function ProductDashboard() {
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <StatCard label="Revenue today" value={formatCurrency(stats?.revenue_today)} icon={<IndianRupee className="h-4 w-4" />} loading={isLoading} hint="Delivered orders" />
-        <StatCard label="Revenue this month" value={formatCurrency(stats?.revenue_month)} icon={<IndianRupee className="h-4 w-4" />} loading={isLoading} />
+        {showRevenue && (
+          <>
+            <StatCard label="Revenue today" value={formatCurrency(stats?.revenue_today)} icon={<IndianRupee className="h-4 w-4" />} loading={isLoading} hint="Delivered orders" />
+            <StatCard label="Revenue this month" value={formatCurrency(stats?.revenue_month)} icon={<IndianRupee className="h-4 w-4" />} loading={isLoading} />
+          </>
+        )}
         <StatCard label="Total orders" value={formatNumber(stats?.total_orders)} icon={<ClipboardList className="h-4 w-4" />} loading={isLoading} to="/orders" />
         <StatCard
           label="Pending orders"
@@ -143,8 +151,12 @@ function ProductDashboard() {
         />
         <StatCard label="Completed" value={formatNumber(stats?.completed_orders)} icon={<CheckCircle2 className="h-4 w-4" />} loading={isLoading} />
         <StatCard label="Cancelled / rejected" value={formatNumber(stats?.cancelled_orders)} icon={<Ban className="h-4 w-4" />} loading={isLoading} />
-        <StatCard label="Wallet balance" value={formatCurrency(stats?.wallet_balance)} icon={<Wallet className="h-4 w-4" />} loading={isLoading} to="/wallet" />
-        <StatCard label="Pending payout" value={formatCurrency(stats?.pending_payout)} icon={<ArrowDownToLine className="h-4 w-4" />} loading={isLoading} to="/wallet/withdrawals" hint="Withdrawals in progress" />
+        {showWallet && (
+          <>
+            <StatCard label="Wallet balance" value={formatCurrency(stats?.wallet_balance)} icon={<Wallet className="h-4 w-4" />} loading={isLoading} to="/wallet" />
+            <StatCard label="Pending payout" value={formatCurrency(stats?.pending_payout)} icon={<ArrowDownToLine className="h-4 w-4" />} loading={isLoading} to="/wallet/withdrawals" hint="Withdrawals in progress" />
+          </>
+        )}
         <StatCard label="Products" value={formatNumber(stats?.total_products)} icon={<Package className="h-4 w-4" />} loading={isLoading} to="/products" />
         <StatCard
           label="Low stock"
@@ -159,6 +171,7 @@ function ProductDashboard() {
       <QuickActions />
 
       <div className="grid gap-5 xl:grid-cols-3">
+        {showRevenue && (
         <Card className="xl:col-span-2">
           <CardHeader
             title="Revenue trend"
@@ -167,6 +180,7 @@ function ProductDashboard() {
           />
           <CardBody>{isLoading ? <div className="h-[240px] animate-pulse rounded bg-ink/5" /> : <TrendChart data={series} xKey="label" yKey="total" />}</CardBody>
         </Card>
+        )}
         <Card>
           <CardHeader title="Orders by category" description="Top categories, all time" />
           <CardBody>
@@ -230,6 +244,7 @@ function ServiceDashboard() {
   const main = useGetDashboardQuery();
   const upcoming = useListBookingsQuery({ status: 'SCHEDULED', page: 1 });
   const d = svc.data;
+  const { can } = useCapabilities();
 
   if (svc.error) return <ErrorState error={svc.error} onRetry={svc.refetch} />;
 
@@ -261,9 +276,15 @@ function ServiceDashboard() {
           loading={svc.isLoading}
           to="/employees"
         />
-        <StatCard label="Wallet balance" value={formatCurrency(d?.wallet_balance)} icon={<Wallet className="h-4 w-4" />} loading={svc.isLoading} to="/wallet" />
-        <StatCard label="Pending payout" value={formatCurrency(main.data?.stats.pending_payout)} icon={<ArrowDownToLine className="h-4 w-4" />} loading={main.isLoading} to="/wallet/withdrawals" />
-        <StatCard label="Revenue this month" value={formatCurrency(main.data?.stats.revenue_month)} icon={<IndianRupee className="h-4 w-4" />} loading={main.isLoading} hint="Delivered orders only" />
+        {can('wallet') && (
+          <>
+            <StatCard label="Wallet balance" value={formatCurrency(d?.wallet_balance)} icon={<Wallet className="h-4 w-4" />} loading={svc.isLoading} to="/wallet" />
+            <StatCard label="Pending payout" value={formatCurrency(main.data?.stats.pending_payout)} icon={<ArrowDownToLine className="h-4 w-4" />} loading={main.isLoading} to="/wallet/withdrawals" />
+          </>
+        )}
+        {can('reports') && (
+          <StatCard label="Revenue this month" value={formatCurrency(main.data?.stats.revenue_month)} icon={<IndianRupee className="h-4 w-4" />} loading={main.isLoading} hint="Delivered orders only" />
+        )}
       </div>
 
       <QuickActions />

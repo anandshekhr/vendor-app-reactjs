@@ -5,7 +5,7 @@ import { FullPageSpinner } from '@/components/ui';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useAppSelector } from '@/hooks/store';
 import { useCapabilities } from '@/hooks/useCapabilities';
-import type { Capability } from './capabilities';
+import { capabilitiesFor, type Capability } from './capabilities';
 
 export function RequireAuth({ children }: { children: ReactNode }) {
   const status = useAppSelector((s) => s.auth.status);
@@ -23,13 +23,15 @@ export function RedirectIfAuthenticated({ children }: { children: ReactNode }) {
 
 /** UX-level gate only; the backend enforces authorisation on every request. */
 export function RequireCapability({ capability, children }: { capability: Capability; children: ReactNode }) {
-  const { can } = useCapabilities();
+  const { can, isOwner, role, businessType } = useCapabilities();
   if (!can(capability)) {
+    // A team member's role, or else the shop's business type, leaves this section out.
+    const byRole = !isOwner && capabilitiesFor(businessType).has(capability);
     return (
       <EmptyState
         icon={<ShieldOff className="h-5 w-5" />}
-        title="Not available for your business type"
-        description="This section is not part of your vendor plan or business type."
+        title={byRole ? `Not available to ${role === 'staff' ? 'staff' : 'managers'}` : 'Not available for your business type'}
+        description={byRole ? 'Ask the shop owner if you need this.' : 'This section is not part of your vendor plan or business type.'}
       />
     );
   }

@@ -127,6 +127,7 @@ function PdfPreview({ file, url, onDownload }: { file: PrintOrderFile; url: stri
         {doc && file.page_range && (
           <Badge tone={wanted.has(page) ? 'success' : 'neutral'}>{wanted.has(page) ? 'To print' : 'Not in page range'}</Badge>
         )}
+        {doc && file.ink_heavy_pages?.includes(page) && <Badge tone="warning">Ink-heavy</Badge>}
         <div className="flex items-center gap-1">
           <Button size="sm" variant="outline" onClick={() => setZoom((z) => Math.max(z - 1, 0))} disabled={zoom === 0} aria-label="Zoom out">
             <ZoomOut className="h-4 w-4" />

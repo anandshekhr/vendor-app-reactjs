@@ -57,6 +57,7 @@ const NotificationsPage = page(() => import('@/features/notifications/Notificati
 const BillingPage = page(() => import('@/features/billing/BillingPage'), 'BillingPage');
 const HelpPage = page(() => import('@/features/help/HelpPage'), 'HelpPage');
 const ReportsPage = page(() => import('@/features/reports/ReportsPage'), 'ReportsPage');
+const TeamPage = page(() => import('@/features/team/TeamPage'), 'TeamPage');
 
 const gated = (capability: Capability, element: ReactNode) => <RequireCapability capability={capability}>{element}</RequireCapability>;
 const publicPage = (element: ReactNode) => <Suspense fallback={<FullPageSpinner />}>{element}</Suspense>;
@@ -108,7 +109,7 @@ export const routes: RouteObject[] = [
       { path: 'employees', element: gated('employees', <EmployeesPage />) },
       { path: 'availability', element: gated('availability', <AvailabilityPage />) },
 
-      { path: 'subscriptions', element: gated('orders', <SubscriptionsPage />) },
+      { path: 'subscriptions', element: gated('subscriptions', <SubscriptionsPage />) },
       { path: 'customers', element: gated('customers', <CustomersPage />) },
       { path: 'customers/:key', element: gated('customers', <CustomerDetailPage />) },
       { path: 'chat', element: gated('chat', <ChatPage />) },
@@ -120,11 +121,12 @@ export const routes: RouteObject[] = [
       { path: 'wallet/withdrawals/:id', element: gated('wallet', <WithdrawalDetailPage />) },
       { path: 'bank-accounts', element: gated('wallet', <BankAccountsPage />) },
 
-      { path: 'profile', element: <ProfilePage /> },
-      { path: 'profile/business', element: <ProfilePage /> },
-      { path: 'profile/documents', element: <DocumentsPage /> },
+      { path: 'profile', element: gated('profile', <ProfilePage />) },
+      { path: 'profile/business', element: gated('profile', <ProfilePage />) },
+      { path: 'profile/documents', element: gated('documents', <DocumentsPage />) },
       { path: 'profile/qr', element: <QrPage /> },
-      { path: 'billing', element: gated('wallet', <BillingPage />) },
+      { path: 'billing', element: gated('billing', <BillingPage />) },
+      { path: 'team', element: gated('team', <TeamPage />) },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'settings/printer', element: <PrinterSettingsPage /> },
       { path: 'notifications', element: <NotificationsPage /> },

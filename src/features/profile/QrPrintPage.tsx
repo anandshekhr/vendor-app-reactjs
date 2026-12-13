@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Printer } from "lucide-react";
+import { ArrowLeft, FileDown, Printer } from "lucide-react";
 import { Button, Skeleton } from "@/components/ui";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { EmptyState } from "@/components/feedback/EmptyState";
@@ -8,6 +8,8 @@ import { cn } from "@/utils/cn";
 import { useGetShopQrQuery } from "./api";
 import { QR_CARD_DESIGNS, QrCard } from "./QrCard";
 import { pages, useQrDesign } from "./qrDesign";
+import { isTouchDevice, safeFilename, saveFile, sheetPdfBlob } from "./qrExport";
+import { useToast } from "@/hooks/useToast";
 
 type Layout = "sheet10" | "sheet6" | "single" | "poster";
 
@@ -58,6 +60,10 @@ export function QrPrintPage() {
   const [copies, setCopies] = useState(1);
   const { data, isLoading, error, refetch } = useGetShopQrQuery();
   const spec = LAYOUTS.find((l) => l.value === layout)!;
+  const toast = useToast();
+  const [makingPdf, setMakingPdf] = useState(false);
+  // Phones often can't print from a web page (in-app browsers, home-screen apps): there the PDF comes first.
+  const touch = isTouchDevice();
 
   useEffect(() => {
     const style = document.createElement("style");
@@ -74,6 +80,27 @@ export function QrPrintPage() {
   );
   const sample = codes[0];
 
+  const savePdf = async () => {
+    setMakingPdf(true);
+    try {
+      const blob = await sheetPdfBlob(
+        layout,
+        items.map(({ c }) => ({
+          key: c.code,
+          card: { shopName: data.shop.name, qrSvg: c.qr_svg, code: c.code, tableNumber: c.table_number, design },
+        })),
+      );
+      const name = `${safeFilename(data.shop.name)}-qr-${only ?? "cards"}.pdf`;
+      if ((await saveFile(blob, name)) === "downloaded") {
+        toast.success("PDF downloaded", "Open it and print at 100% / actual size, or send it to a print shop.");
+      }
+    } catch (err) {
+      toast.error("Could not make the PDF", err);
+    } finally {
+      setMakingPdf(false);
+    }
+  };
+
   return (
     <div className="min-h-full bg-canvas py-6 print:bg-white print:py-0">
       <div className="mx-auto mb-4 max-w-[297mm] space-y-4 px-4 print:hidden">
@@ -86,14 +113,32 @@ export function QrPrintPage() {
               Back
             </Button>
           </Link>
-          <Button
-            onClick={() => window.print()}
-            leftIcon={<Printer className="h-4 w-4" />}
-            disabled={!items.length}
-          >
-            Print
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant={touch ? "primary" : "outline"}
+              onClick={() => void savePdf()}
+              loading={makingPdf}
+              leftIcon={<FileDown className="h-4 w-4" />}
+              disabled={!items.length}
+            >
+              Save as PDF
+            </Button>
+            <Button
+              variant={touch ? "outline" : "primary"}
+              onClick={() => window.print()}
+              leftIcon={<Printer className="h-4 w-4" />}
+              disabled={!items.length}
+            >
+              Print
+            </Button>
+          </div>
         </div>
+        {touch && (
+          <p className="text-xs text-ink-muted">
+            On a phone, use <span className="font-medium">Save as PDF</span>: share it to your printer app, save it, or send it to a print shop on
+            WhatsApp. If <span className="font-medium">Print</span> does nothing in your app, the PDF always works.
+          </p>
+        )}
 
         <section>
           <h2 className="mb-2 text-sm font-semibold">Design</h2>
