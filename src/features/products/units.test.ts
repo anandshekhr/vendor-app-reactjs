@@ -16,21 +16,26 @@ const cats: Category[] = [
 ];
 
 describe('units offered for a category', () => {
-  it('uses the category, then its parent, then every unit', () => {
-    expect(unitsForCategory(cats, all, '12').units.map((x) => x.name)).toEqual(['Litre']);
-    expect(unitsForCategory(cats, all, '11').units.map((x) => x.name)).toEqual(['Gram', 'Kilogram']); // parent's
-    expect(unitsForCategory(cats, all, '20')).toEqual({ units: all, limited: false });
+  it('offers units linked to the category or its parent, plus units linked nowhere', () => {
+    expect(unitsForCategory(cats, all, '12')).toEqual({ units: all, limited: false }); // own (litre) + parent's (kg, g) + piece
+    expect(unitsForCategory(cats, all, '11').units.map((x) => x.name)).toEqual(['Gram', 'Kilogram', 'Piece']); // parent's
+    expect(unitsForCategory(cats, all, '20').units.map((x) => x.name)).toEqual(['Piece']); // kg, g, litre belong elsewhere
     expect(unitsForCategory(cats, all, '')).toEqual({ units: all, limited: false });
   });
 
+  it('offers every unit when none is linked to a category', () => {
+    const plain = cats.map((c) => ({ ...c, units: [] }));
+    expect(unitsForCategory(plain, all, '12')).toEqual({ units: all, limited: false });
+  });
+
   it('keeps the product’s current unit when editing', () => {
-    expect(unitsForCategory(cats, all, '12', '4').units.map((x) => x.name)).toEqual(['Litre', 'Piece']);
+    expect(unitsForCategory(cats, all, '20', '3').units.map((x) => x.name)).toEqual(['Litre', 'Piece']);
   });
 
   it('tells whether a unit fits the newly chosen category', () => {
-    expect(unitFitsCategory(cats, all, '12', '1')).toBe(false);
-    expect(unitFitsCategory(cats, all, '10', '1')).toBe(true);
-    expect(unitFitsCategory(cats, all, '20', '1')).toBe(true);
-    expect(unitFitsCategory(cats, all, '12', '')).toBe(true);
+    expect(unitFitsCategory(cats, all, '20', '1')).toBe(false);
+    expect(unitFitsCategory(cats, all, '11', '1')).toBe(true);
+    expect(unitFitsCategory(cats, all, '20', '4')).toBe(true);
+    expect(unitFitsCategory(cats, all, '20', '')).toBe(true);
   });
 });
