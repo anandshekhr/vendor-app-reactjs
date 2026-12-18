@@ -98,6 +98,8 @@ export interface ShopProfile {
   delivery_time_max: number;
   minimum_order: Decimal;
   free_delivery_threshold: Decimal;
+  /** Who delivers this shop's orders by default (api-services Shop.delivery_mode). Missing on older servers. */
+  delivery_mode?: DeliveryMode;
   is_accepting_orders: boolean;
   /** Billing closed the shop for overdue subscription dues; it can't be reopened until they're paid. */
   paused_for_dues?: boolean;
@@ -207,9 +209,30 @@ export type VendorOrderStatus =
   | 'delivered'
   | 'cancelled';
 
+/** Shop setting: TheNearByShop riders, the shop's own delivery, or ask on each order. */
+export type DeliveryMode = 'thenearbyshop' | 'self' | 'ask';
+/** Who delivers one order (api-services VendorOrder.delivery_by). */
+export type DeliveryBy = 'thenearbyshop' | 'shop';
+
+/** `delivery_choice` on vendor orders (api-services orders/services/delivery_choice.summary); null for dine-in/POS. */
+export interface DeliveryChoice {
+  delivery_by: DeliveryBy | null;
+  shop_mode: DeliveryMode;
+  /** The Accept button must ask who delivers. */
+  ask_on_accept: boolean;
+  /** Suggested choice when accepting; null in "ask" mode. */
+  default: DeliveryBy | null;
+  can_switch_to_shop: boolean;
+  can_switch_to_thenearbyshop: boolean;
+  delivery_charge: Decimal;
+  /** The delivery charge is the shop's when it delivers. */
+  delivery_charge_to: 'shop' | 'thenearbyshop';
+}
+
 /** Rider-search state from api-services delivery_platform/vendor_delivery.py. */
 export type DeliveryState =
   | 'not_requested'
+  | 'shop'
   | 'starting'
   | 'searching'
   | 'not_found'
@@ -261,6 +284,8 @@ export interface OrderListItem {
   /** Present once the api-services vendor-portal update is deployed. */
   source?: 'online' | 'pos';
   delivery?: DeliverySummary;
+  delivery_by?: DeliveryBy | '';
+  delivery_choice?: DeliveryChoice | null;
   subscription?: OrderSubscriptionInfo | null;
   created_at: ISODateTime;
 }
@@ -309,6 +334,8 @@ export interface OrderDetail extends ContactPrivacy {
   invoice_url?: string | null;
   platform_order_id?: number | null;
   delivery?: DeliverySummary;
+  delivery_by?: DeliveryBy | '';
+  delivery_choice?: DeliveryChoice | null;
   subscription?: OrderSubscriptionInfo | null;
   accepted_at?: ISODateTime | null;
   ready_at?: ISODateTime | null;
@@ -364,7 +391,18 @@ export interface VendorOrderFull {
   subscription?: OrderSubscriptionInfo | null;
 }
 
-export type OrderAction = 'accept' | 'reject' | 'mark_preparing' | 'mark_processing' | 'mark_ready' | 'cancel';
+export type OrderAction =
+  | 'accept'
+  | 'reject'
+  | 'mark_preparing'
+  | 'mark_processing'
+  | 'mark_ready'
+  /** Only for orders the shop delivers itself. */
+  | 'mark_out_for_delivery'
+  | 'mark_delivered'
+  | 'cancel'
+  /** Switch who delivers an accepted order (with delivery_by). */
+  | 'set_delivery';
 
 // ─── Delivery ────────────────────────────────────────────────────────────────
 

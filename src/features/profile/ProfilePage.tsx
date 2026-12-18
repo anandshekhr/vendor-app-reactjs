@@ -4,7 +4,8 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { FileCheck2, MapPin, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Skeleton, Switch, Textarea } from '@/components/ui';
+import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Select, Skeleton, Switch, Textarea } from '@/components/ui';
+import { DELIVERY_MODE_LABEL } from '@/features/orders/DeliveryChoicePanel';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { BackendGap } from '@/components/feedback/BackendGap';
@@ -27,6 +28,7 @@ const schema = z
     delivery_time_max: minutes,
     minimum_order: money,
     free_delivery_threshold: money,
+    delivery_mode: z.enum(['thenearbyshop', 'self', 'ask']).optional(),
   })
   .refine((v) => Number(v.delivery_time_max) >= Number(v.delivery_time_min), { path: ['delivery_time_max'], message: 'Must be at least the minimum time' });
 
@@ -100,10 +102,13 @@ export function ProfilePage() {
         delivery_time_max: String(s.delivery_time_max),
         minimum_order: String(s.minimum_order),
         free_delivery_threshold: String(s.free_delivery_threshold),
+        delivery_mode: s.delivery_mode,
       });
   }, [shop.data, reset]);
 
   const onSubmit = handleSubmit(async (v) => {
+    // Older servers don't send delivery_mode; don't send it back to them either.
+    if (shop.data?.delivery_mode === undefined) delete v.delivery_mode;
     let body: Record<string, unknown> | FormData = { ...v, delivery_time_min: Number(v.delivery_time_min), delivery_time_max: Number(v.delivery_time_max) };
     if (logo || banner) {
       const fd = new FormData();
@@ -169,6 +174,21 @@ export function ProfilePage() {
                     <Field label="Free delivery above (₹)" error={e.free_delivery_threshold?.message}>
                       <Input inputMode="decimal" {...register('free_delivery_threshold')} />
                     </Field>
+                    {shop.data?.delivery_mode !== undefined && (
+                      <Field
+                        label="Who delivers your orders"
+                        className="sm:col-span-2"
+                        hint="With your own delivery, no TheNearByShop rider is requested: you mark orders out for delivery and delivered, and keep the customer's delivery charge. You can still change it on any order before it leaves the shop."
+                      >
+                        <Select {...register('delivery_mode')}>
+                          {(Object.keys(DELIVERY_MODE_LABEL) as (keyof typeof DELIVERY_MODE_LABEL)[]).map((m) => (
+                            <option key={m} value={m}>
+                              {DELIVERY_MODE_LABEL[m]}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                    )}
                   </>
                 )}
                 <Field label="Logo">

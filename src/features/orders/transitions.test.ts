@@ -12,6 +12,12 @@ describe('order transitions (mirrors backend VENDOR_ORDER_TRANSITIONS)', () => {
     expect(allowedActions('delivered')).toEqual([]);
     expect(allowedActions('cancelled')).toEqual([]);
   });
+  it('offers out-for-delivery and delivered only when the shop delivers itself', () => {
+    expect(allowedActions('ready-for-pickup', true).map((a) => a.action)).toEqual(['mark_out_for_delivery', 'cancel']);
+    expect(allowedActions('preparing', true).map((a) => a.action)).toContain('mark_out_for_delivery');
+    expect(allowedActions('out-for-delivery', true).map((a) => a.action)).toEqual(['mark_delivered', 'cancel']);
+    expect(allowedActions('preparing').map((a) => a.action)).not.toContain('mark_out_for_delivery');
+  });
   it('requires a reason for reject and cancel', () => {
     const specs = allowedActions('created');
     expect(specs.find((s) => s.action === 'reject')?.requiresNote).toBe(true);
@@ -28,5 +34,9 @@ describe('delivery stage', () => {
     expect(deliveryStage('delivered').stage).toBe('delivered');
     expect(deliveryStage('rejected').stage).toBe('cancelled');
     expect(deliveryStage('delivered', 'pos').stage).toBe('in_store');
+  });
+  it('describes the shop delivering its own order', () => {
+    expect(deliveryStage('out-for-delivery', 'online', true).description).toMatch(/Mark it delivered/);
+    expect(deliveryStage('ready-for-pickup', 'online', true).description).toMatch(/out for delivery/);
   });
 });

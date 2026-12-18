@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ExternalLink, MapPin, MessageSquare, Printer, Truck } from 'lucide-react';
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, Field, Skeleton, Textarea } from '@/components/ui';
+import { Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Field, Skeleton, Textarea } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StatusBadge } from '@/components/feedback/StatusBadge';
 import { CustomerContact } from '@/components/feedback/CustomerContact';
@@ -16,6 +16,8 @@ import { DeliveryProgress } from '@/features/delivery/DeliveryProgress';
 import { DeliveryStatusCard } from '@/features/delivery/DeliveryStatusCard';
 import { useGetOrderFullQuery, useGetOrderQuery, useOrderActionMutation } from './api';
 import { allowedActions, type ActionSpec } from './transitions';
+import { DeliveryByPicker, DeliveryChoicePanel } from './DeliveryChoicePanel';
+import type { DeliveryBy } from '@/types/api';
 import { SubscriptionBadge, SubscriptionOrderCard, actionableLine, isActionable } from './subscriptionOrder';
 import { useAppSelector } from '@/hooks/store';
 import { autoPrintAcceptedOrder } from '@/services/autoprint/autoPrint';
@@ -35,6 +37,8 @@ export function OrderDetailPage() {
   const business = useAppSelector((s) => s.auth.business);
   const [pending, setPending] = useState<ActionSpec | null>(null);
   const [note, setNote] = useState('');
+  const [deliveryBy, setDeliveryBy] = useState<DeliveryBy | null>(null);
+  const [cashCollected, setCashCollected] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
 
   if (error) return <ErrorState error={error} onRetry={refetch} />;
@@ -48,7 +52,10 @@ export function OrderDetailPage() {
     );
   }
 
-  const actions = allowedActions(order.status);
+  // Home deliveries carry `delivery_choice` (who delivers); null/absent for dine-in, POS and older servers.
+  const choice = order.delivery_choice ?? null;
+  const byShop = choice?.delivery_by === 'shop';
+  const actions = allowedActions(order.status, byShop);
   // Subscription orders are made at 10 PM; the shop acts on them from its opening time on the delivery date.
   const waiting = !isActionable(order.subscription);
   const v = orderView(order, full.data);
@@ -56,20 +63,35 @@ export function OrderDetailPage() {
 
   const run = async (spec: ActionSpec, actionNote = '') => {
     try {
-      const updated = await doAction({ id: order.id, action: spec.action, note: actionNote }).unwrap();
+      const updated = await doAction({
+        id: order.id,
+        action: spec.action,
+        note: actionNote,
+        delivery_by: spec.action === 'accept' && choice && deliveryBy ? deliveryBy : undefined,
+        cash_collected: spec.action === 'mark_delivered' && cashCollected ? true : undefined,
+      }).unwrap();
       toast.success(`Order #${order.id} updated`, `Now: ${titleCase(spec.to)}`);
       if (spec.action === 'accept') void autoPrintAcceptedOrder({ ...order, ...updated }, business);
-      setPending(null);
-      setNote('');
+      closeDialog();
     } catch (err) {
       toast.error('Status change rejected by server', err);
     }
   };
 
+  const closeDialog = () => {
+    setPending(null);
+    setNote('');
+    setDeliveryBy(null);
+    setCashCollected(false);
+  };
+
   const onActionClick = (spec: ActionSpec) => {
+    if (spec.action === 'accept') setDeliveryBy(choice?.default ?? null);
     if (spec.confirm) setPending(spec);
     else void run(spec);
   };
+  const askWho = pending?.action === 'accept' && Boolean(choice);
+  const needsCash = pending?.action === 'mark_delivered' && !order.is_paid;
 
   return (
     <>
@@ -188,7 +210,7 @@ export function OrderDetailPage() {
             <CardHeader
               title="Delivery"
               actions={
-                can('delivery') && order.status === 'ready-for-pickup' && v.source !== 'pos' && !order.delivery ? (
+                can('delivery') && order.status === 'ready-for-pickup' && v.source !== 'pos' && !order.delivery && !byShop ? (
                   <Button size="sm" variant="outline" leftIcon={<Truck className="h-4 w-4" />} onClick={() => setAssignOpen(true)}>
                     Assign partner
                   </Button>
@@ -196,8 +218,10 @@ export function OrderDetailPage() {
               }
             />
             <CardBody className="space-y-4">
-              <DeliveryProgress status={order.status} source={v.source} />
+              <DeliveryProgress status={order.status} source={v.source} byShop={byShop} />
+              {choice && <DeliveryChoicePanel orderId={order.id} choice={choice} />}
               {v.source !== 'pos' &&
+                !byShop &&
                 (order.delivery ? (
                   order.delivery.state !== 'not_requested' && <DeliveryStatusCard vendorOrderId={order.id} delivery={order.delivery} />
                 ) : (
@@ -283,18 +307,22 @@ export function OrderDetailPage() {
 
       <ConfirmDialog
         open={Boolean(pending)}
-        onClose={() => {
-          setPending(null);
-          setNote('');
-        }}
+        onClose={closeDialog}
         onConfirm={() => pending && run(pending, note.trim())}
         loading={actionState.isLoading}
         title={pending ? `${pending.label}?` : ''}
         description={pending ? `Order #${order.id} will move to “${titleCase(pending.to)}”. The customer will see this change.` : undefined}
         tone={pending?.tone === 'danger' ? 'danger' : 'primary'}
         confirmLabel={pending?.label}
-        confirmDisabled={Boolean(pending?.requiresNote) && note.trim().length < 3}
+        confirmDisabled={(Boolean(pending?.requiresNote) && note.trim().length < 3) || (askWho && !deliveryBy)}
       >
+        {askWho && choice && <DeliveryByPicker value={deliveryBy} onChange={setDeliveryBy} charge={choice.delivery_charge} />}
+        {needsCash && (
+          <label className="flex items-start gap-2 text-sm">
+            <Checkbox checked={cashCollected} onChange={(e) => setCashCollected(e.target.checked)} className="mt-0.5" />
+            <span>I collected {formatCurrency(order.total_amount)} in cash from the customer.</span>
+          </label>
+        )}
         {pending?.requiresNote && (
           <Field label="Reason" required hint="Shared with the customer and support.">
             <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} data-autofocus />

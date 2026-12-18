@@ -320,3 +320,48 @@ test('barcode fields: a camera scan button on the product form and the product, 
   }
   expect(errors).toEqual([]);
 });
+
+test('delivery choice: ask on each order, deliver it yourself and collect the cash', async ({ page }) => {
+  await login(page);
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: /Business profile|Profile/ }).first().click();
+  await page.getByLabel('Who delivers your orders').selectOption('ask');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByText('Business profile saved')).toBeVisible();
+
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: /^Orders/ }).first().click();
+  await page.getByText('#1099').first().click();
+  await expect(page.getByTestId('delivery-choice')).toContainText('You choose who delivers when you accept');
+
+  await page.getByRole('button', { name: 'Accept order' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Accept order' })).toBeDisabled();
+  await dialog.getByRole('radio', { name: /Your own delivery/ }).check();
+  await dialog.getByRole('button', { name: 'Accept order' }).click();
+  await expect(page.getByTestId('delivery-choice')).toContainText('Delivered by Your own delivery');
+  await expect(page.getByText(/delivery charge to you/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Start preparing' }).click();
+  await page.getByRole('button', { name: 'Out for delivery' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Out for delivery' }).click();
+  await page.getByRole('button', { name: 'Mark delivered' }).click();
+  const done = page.getByRole('dialog');
+  await done.getByRole('checkbox').check();
+  await done.getByRole('button', { name: 'Mark delivered' }).click();
+  await expect(page.getByRole('heading', { name: /Order #1099/ })).toContainText(/Delivered/i);
+  await expect(page.getByText('Paid', { exact: true })).toBeVisible();
+});
+
+test('delivery choice: take over an order no rider was found for, then hand it back', async ({ page }) => {
+  await login(page);
+  await page.goto('/orders/1096'); // ready for pickup, no rider found
+  await page.getByRole('button', { name: 'Deliver it myself' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Deliver it myself' }).click();
+  await expect(page.getByTestId('delivery-choice')).toContainText('Delivered by Your own delivery');
+  await expect(page.getByRole('button', { name: 'Out for delivery' })).toBeVisible();
+  await page.getByRole('button', { name: 'Hand to TheNearByShop' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Hand to TheNearByShop' }).click();
+  await expect(page.getByTestId('delivery-choice')).toContainText('TheNearByShop delivery partner');
+  await expect(page.getByRole('button', { name: 'Out for delivery' })).toHaveCount(0);
+});
