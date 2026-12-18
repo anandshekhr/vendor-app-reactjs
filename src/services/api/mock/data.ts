@@ -18,6 +18,8 @@ import type {
   Category,
   ChatMessage,
   ChatThread,
+  DeliveryBy,
+  DeliveryChoice,
   DeliverySummary,
   MasterCatalogItem,
   CatalogService,
@@ -40,9 +42,10 @@ type Booking = BookingListItem & { end_time: string; created_at: string };
 const TRANSITIONS: Record<string, string[]> = {
   created: ['accepted', 'rejected', 'cancelled'],
   accepted: ['preparing', 'cancelled'],
-  preparing: ['processing', 'ready-for-pickup', 'cancelled'],
-  processing: ['ready-for-pickup', 'cancelled'],
-  'ready-for-pickup': ['cancelled'],
+  preparing: ['processing', 'ready-for-pickup', 'out-for-delivery', 'cancelled'],
+  processing: ['ready-for-pickup', 'out-for-delivery', 'cancelled'],
+  'ready-for-pickup': ['out-for-delivery', 'cancelled'],
+  'out-for-delivery': ['delivered', 'cancelled'],
 };
 const ACTION_TO_STATUS: Record<string, VendorOrderStatus> = {
   accept: 'accepted',
@@ -449,6 +452,7 @@ export function createMockDb() {
     delivery_time_max: 45,
     minimum_order: '99.00',
     free_delivery_threshold: '499.00',
+    delivery_mode: 'thenearbyshop',
     is_accepting_orders: !billingOverdue, // billing closed it for overdue dues
     is_service_provider: mockType !== 'product',
     business_type: mockType,
@@ -739,6 +743,8 @@ export function createMockDb() {
       is_paid: o.is_paid,
       source: o.source,
       delivery: db.delivery(o),
+      delivery_by: db.deliveryBy[o.id] ?? '',
+      delivery_choice: db.deliveryChoice(o),
       subscription: o.subscription ?? null,
       created_at: o.created_at,
     }),
@@ -767,11 +773,35 @@ export function createMockDb() {
       invoice_url: null,
       platform_order_id: o.order,
       delivery: db.delivery(o),
+      delivery_by: db.deliveryBy[o.id] ?? '',
+      delivery_choice: db.deliveryChoice(o),
       subscription: o.subscription ?? null,
       history: history[o.id] ?? [{ id: o.id * 10, from_status: null, to_status: 'created', note: null, changed_by: null, created_at: o.created_at }],
     }),
     deliveryOverrides: {} as Record<number, DeliverySummary['state']>,
+    /** Who delivers each order (VendorOrder.delivery_by); set on accept. */
+    deliveryBy: {} as Record<number, DeliveryBy>,
+    /** Mirrors api-services orders/services/delivery_choice.summary. */
+    deliveryChoice(o: VendorOrderFull): DeliveryChoice | null {
+      if (!o.order || o.source === 'pos') return null;
+      const mode = db.shop.delivery_mode ?? 'thenearbyshop';
+      const accepted = o.status !== 'created' && o.status !== 'rejected';
+      const by = db.deliveryBy[o.id] ?? (accepted ? 'thenearbyshop' : null);
+      const switchable = ['accepted', 'preparing', 'processing', 'ready-for-pickup'].includes(o.status);
+      const riderCommitted = ['assigned', 'picked_up', 'delivered'].includes(db.deliveryOverrides[o.id] ?? '');
+      return {
+        delivery_by: by,
+        shop_mode: mode,
+        ask_on_accept: o.status === 'created' && mode === 'ask',
+        default: mode === 'ask' ? null : mode === 'self' ? 'shop' : 'thenearbyshop',
+        can_switch_to_shop: accepted && switchable && by !== 'shop' && !riderCommitted,
+        can_switch_to_thenearbyshop: accepted && switchable && by === 'shop',
+        delivery_charge: o.shipping_amount ?? '0.00',
+        delivery_charge_to: by === 'shop' ? 'shop' : 'thenearbyshop',
+      };
+    },
     delivery(o: VendorOrderFull): DeliverySummary {
+      if (db.deliveryBy[o.id] === 'shop') return { state: 'shop', platform_status: null, rider: null, can_retry: false, can_stop: false };
       const fulfilment = ['ready-for-pickup', 'out-for-delivery', 'delivered'].includes(o.status);
       if (!o.order || !fulfilment) return { state: 'not_requested', platform_status: null, rider: null, can_retry: false, can_stop: false };
       const state = db.deliveryOverrides[o.id] ?? (o.status === 'delivered' ? 'delivered' : o.status === 'out-for-delivery' ? 'picked_up' : 'not_found');
@@ -785,13 +815,36 @@ export function createMockDb() {
         updated_at: new Date(now - 120_000).toISOString(),
       };
     },
-    applyOrderAction(o: VendorOrderFull, action: string, note: string): string | null {
+    applyOrderAction(o: VendorOrderFull, action: string, note: string, extra: { delivery_by?: string; cash_collected?: boolean } = {}): string | null {
+      const choice = db.deliveryChoice(o);
+      const wanted = extra.delivery_by === 'shop' || extra.delivery_by === 'thenearbyshop' ? extra.delivery_by : undefined;
+      if (extra.delivery_by && !wanted) return 'Choose TheNearByShop or your own delivery.';
+      if (action === 'set_delivery') {
+        if (!choice || !wanted) return 'Choose TheNearByShop or your own delivery.';
+        if (wanted === 'shop' ? !choice.can_switch_to_shop : !choice.can_switch_to_thenearbyshop) return "Who delivers this order can't be changed now.";
+        db.deliveryBy[o.id] = wanted;
+        delete db.deliveryOverrides[o.id];
+        (history[o.id] ??= [...db.orderDetail(o).history]).push({ id: Date.now(), from_status: o.status, to_status: o.status, note: wanted === 'shop' ? 'The shop will deliver this order itself.' : 'Handed to TheNearByShop delivery.', changed_by: 1, created_at: new Date().toISOString() });
+        return null;
+      }
       const to = ACTION_TO_STATUS[action];
       if (!to) return 'Unknown action.';
       if (!(TRANSITIONS[o.status] ?? []).includes(to)) return `Cannot change vendor order from '${o.status}' to '${to}'.`;
       if (o.subscription && Date.now() < new Date(o.subscription.actionable_from).getTime()) {
         return 'This is a subscription order. You can act on it from your opening time on the delivery date.';
       }
+      if ((to === 'out-for-delivery' || to === 'delivered') && db.deliveryBy[o.id] !== 'shop') {
+        return "TheNearByShop's delivery partner updates this order once they pick it up. To deliver it yourself, switch it to your own delivery first.";
+      }
+      if (to === 'delivered' && !o.is_paid) {
+        if (!extra.cash_collected) return 'Confirm you collected the cash from the customer.';
+        o.is_paid = true;
+      }
+      if (to === 'accepted' && choice) {
+        if (choice.ask_on_accept && !wanted) return 'Choose who delivers this order: TheNearByShop or your own delivery.';
+        db.deliveryBy[o.id] = wanted ?? choice.default ?? 'thenearbyshop';
+      }
+      if (to === 'delivered') o.delivered_at = new Date().toISOString();
       (history[o.id] ??= [...db.orderDetail(o).history]).push({ id: Date.now(), from_status: o.status, to_status: to, note, changed_by: 1, created_at: new Date().toISOString() });
       o.status = to;
       if (to === 'rejected') o.rejection_reason = note;

@@ -1,6 +1,6 @@
 import { api } from '@/services/api';
 import { normalizePage, type Paginated } from '@/services/api/pagination';
-import type { OrderAction, OrderDetail, OrderListItem, VendorOrderFull } from '@/types/api';
+import type { DeliveryBy, OrderAction, OrderDetail, OrderListItem, VendorOrderFull } from '@/types/api';
 
 export interface OrderListParams {
   status?: string;
@@ -32,8 +32,12 @@ export const ordersApi = api.injectEndpoints({
       query: (id) => `/api/v2/vendors/orders/${id}/`,
       providesTags: (_r, _e, id) => [{ type: 'Order', id }],
     }),
-    orderAction: build.mutation<OrderDetail, { id: number; action: OrderAction; note?: string }>({
-      query: ({ id, action, note = '' }) => ({ url: `/vendor/dashboard/api/orders/${id}/action/`, method: 'POST', data: { action, note } }),
+    orderAction: build.mutation<OrderDetail, { id: number; action: OrderAction; note?: string; delivery_by?: DeliveryBy; cash_collected?: boolean }>({
+      query: ({ id, action, note = '', delivery_by, cash_collected }) => ({
+        url: `/vendor/dashboard/api/orders/${id}/action/`,
+        method: 'POST',
+        data: { action, note, ...(delivery_by ? { delivery_by } : {}), ...(cash_collected ? { cash_collected } : {}) },
+      }),
       invalidatesTags: (_r, _e, { id }) => [{ type: 'Order', id }, { type: 'Orders', id: 'LIST' }, 'Dashboard'],
     }),
     /** Vendor's full v2 order list (includes `source`), used for POS sales history and reports. */
