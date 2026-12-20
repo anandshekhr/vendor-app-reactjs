@@ -1,3 +1,4 @@
+import { lineLabel } from '@/features/pos/lineItems';
 import type { BusinessSnapshot } from '@/features/auth/businessCache';
 import { receiptReference, type ReceiptData } from '@/services/printing/Receipt';
 import type { BookingListItem, OrderDetail } from '@/types/api';
@@ -68,7 +69,7 @@ export function orderSlip(order: OrderDetail, business: BusinessSnapshot | null,
   for (const item of order.items ?? []) {
     lines.push({
       kind: 'item',
-      name: String(item.product_snapshot?.name ?? `Item #${item.product ?? item.id}`),
+      name: lineLabel(String(item.product_snapshot?.name ?? `Item #${item.product ?? item.id}`), item.product_snapshot?.addons),
       qty: item.quantity,
       amount: money(item.line_total ?? Number(item.unit_price) * item.quantity),
     });

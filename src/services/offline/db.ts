@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { PosPaymentMethod, PosProduct, StockOperation } from '@/types/api';
+import type { PosAddon, PosPaymentMethod, PosProduct, StockOperation } from '@/types/api';
 
 export interface CachedProduct extends PosProduct {
   /** Lower-cased name/sku/barcode for offline search. */
@@ -26,9 +26,11 @@ export interface OfflineSaleItem {
   name: string;
   sku: string;
   barcode: string | null;
-  /** Cached `final_price` at sale time. Provisional — the server re-prices on sync. */
+  /** Cached `final_price` plus the extras, at sale time. Provisional — the server re-prices on sync. */
   unitPrice: string;
   quantity: number;
+  /** POS extras on this line (e.g. "Special masala" 20.00 per unit); sent with the sale on sync. */
+  addons?: PosAddon[];
 }
 
 export interface OfflineSale {
@@ -73,11 +75,26 @@ export interface MetaEntry {
   value: unknown;
 }
 
+/** A product photo waiting to be uploaded (services/upload/productImages.ts). The photo is already compressed. */
+export interface PendingImageUpload {
+  id?: number;
+  productId: number;
+  productName: string;
+  field: 'image' | 'seo_image';
+  blob: Blob;
+  fileName: string;
+  removeBackground: boolean;
+  createdAt: number;
+  attempts: number;
+  lastError?: string;
+}
+
 export class PosDatabase extends Dexie {
   products!: Table<CachedProduct, number>;
   sales!: Table<OfflineSale, string>;
   stockJournal!: Table<StockJournalEntry, number>;
   meta!: Table<MetaEntry, string>;
+  imageUploads!: Table<PendingImageUpload, number>;
 
   constructor(name = 'tnbs-pos') {
     super(name);
@@ -87,6 +104,8 @@ export class PosDatabase extends Dexie {
       stockJournal: '++id, productId, at',
       meta: 'key',
     });
+    // Product photos that couldn't be uploaded (slow / no connection): retried in the background.
+    this.version(2).stores({ imageUploads: '++id, productId, createdAt' });
   }
 }
 

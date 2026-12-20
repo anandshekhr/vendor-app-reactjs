@@ -30,7 +30,7 @@ export interface SyncReport {
 
 export function toCheckoutRequest(sale: OfflineSale): PosCheckoutRequest {
   return {
-    items: sale.items.map((i) => ({ product_id: i.productId, quantity: i.quantity })),
+    items: sale.items.map((i) => ({ product_id: i.productId, quantity: i.quantity, ...(i.addons?.length ? { addons: i.addons } : {}) })),
     payment_method: sale.paymentMethod,
     customer_name: sale.customerName,
     customer_phone: sale.customerPhone,

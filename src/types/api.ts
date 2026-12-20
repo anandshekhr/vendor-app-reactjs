@@ -100,6 +100,13 @@ export interface ShopProfile {
   free_delivery_threshold: Decimal;
   /** Who delivers this shop's orders by default (api-services Shop.delivery_mode). Missing on older servers. */
   delivery_mode?: DeliveryMode;
+  /** In-building delivery (api-services orders/services/in_building.py). Missing on older servers. */
+  building_name?: string;
+  /** The shop's floor: 0 = ground, negative = basement. */
+  building_floor?: number | null;
+  building_has_lift?: boolean | null;
+  /** The shop's own charge for orders inside its building (0 = free); null = the platform's floor-based rate. */
+  in_building_delivery_charge?: Decimal | null;
   is_accepting_orders: boolean;
   /** Billing closed the shop for overdue subscription dues; it can't be reopened until they're paid. */
   paused_for_dues?: boolean;
@@ -227,6 +234,8 @@ export interface DeliveryChoice {
   delivery_charge: Decimal;
   /** The delivery charge is the shop's when it delivers. */
   delivery_charge_to: 'shop' | 'thenearbyshop';
+  /** The customer is in the shop's own building (in-building rate; the shop delivers by default). */
+  in_building?: boolean;
 }
 
 /** Rider-search state from api-services delivery_platform/vendor_delivery.py. */
@@ -347,7 +356,8 @@ export interface VendorOrderItem {
   id: number;
   order: number;
   product: number | null;
-  product_snapshot: { id?: number; name?: string; sku?: string; [k: string]: unknown };
+  /** `addons` (POS extras) are already included in `unit_price`; `base_price` is the product price without them. */
+  product_snapshot: { id?: number; name?: string; sku?: string; base_price?: string; addons?: PosAddon[]; [k: string]: unknown };
   quantity: number;
   unit_price: Decimal;
   line_total: Decimal | null;
@@ -616,8 +626,14 @@ export interface PosProduct {
 
 export type PosPaymentMethod = 'cash' | 'card' | 'upi';
 
+/** An extra on a POS line, priced by the cashier (e.g. "Special masala", "20.00" per unit). */
+export interface PosAddon {
+  name: string;
+  amount: string;
+}
+
 export interface PosCheckoutRequest {
-  items: { product_id: number; quantity: number }[];
+  items: { product_id: number; quantity: number; addons?: PosAddon[] }[];
   payment_method: PosPaymentMethod;
   customer_name: string;
   customer_phone: string;

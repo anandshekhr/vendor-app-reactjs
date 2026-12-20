@@ -29,6 +29,18 @@ const schema = z
     minimum_order: money,
     free_delivery_threshold: money,
     delivery_mode: z.enum(['thenearbyshop', 'self', 'ask']).optional(),
+    building_name: z.string().trim().max(120).optional(),
+    building_floor: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || (/^-?\d+$/.test(v) && Number(v) >= -5 && Number(v) <= 200), 'Floor number (0 = ground, -1 = basement)')
+      .optional(),
+    building_has_lift: z.enum(['', 'yes', 'no']).optional(),
+    in_building_delivery_charge: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || /^\d+(\.\d{1,2})?$/.test(v), 'Enter a valid amount, or leave empty')
+      .optional(),
   })
   .refine((v) => Number(v.delivery_time_max) >= Number(v.delivery_time_min), { path: ['delivery_time_max'], message: 'Must be at least the minimum time' });
 
@@ -103,16 +115,32 @@ export function ProfilePage() {
         minimum_order: String(s.minimum_order),
         free_delivery_threshold: String(s.free_delivery_threshold),
         delivery_mode: s.delivery_mode,
+        building_name: s.building_name ?? '',
+        building_floor: s.building_floor === null || s.building_floor === undefined ? '' : String(s.building_floor),
+        building_has_lift: s.building_has_lift === true ? 'yes' : s.building_has_lift === false ? 'no' : '',
+        in_building_delivery_charge: s.in_building_delivery_charge === null || s.in_building_delivery_charge === undefined ? '' : String(s.in_building_delivery_charge),
       });
   }, [shop.data, reset]);
 
   const onSubmit = handleSubmit(async (v) => {
     // Older servers don't send delivery_mode; don't send it back to them either.
     if (shop.data?.delivery_mode === undefined) delete v.delivery_mode;
-    let body: Record<string, unknown> | FormData = { ...v, delivery_time_min: Number(v.delivery_time_min), delivery_time_max: Number(v.delivery_time_max) };
+    const { building_name, building_floor, building_has_lift, in_building_delivery_charge, ...rest } = v;
+    let body: Record<string, unknown> | FormData = { ...rest, delivery_time_min: Number(v.delivery_time_min), delivery_time_max: Number(v.delivery_time_max) };
+    // Older servers don't know the building fields; send them only when the server sent them.
+    if (shop.data?.building_name !== undefined) {
+      body = {
+        ...body,
+        building_name: building_name ?? '',
+        building_floor: building_floor ? Number(building_floor) : null,
+        building_has_lift: building_has_lift === 'yes' ? true : building_has_lift === 'no' ? false : null,
+        in_building_delivery_charge: in_building_delivery_charge ? in_building_delivery_charge : null,
+      };
+    }
     if (logo || banner) {
       const fd = new FormData();
-      Object.entries(body).forEach(([k, val]) => fd.append(k, String(val)));
+      // An empty value clears a nullable field on the server.
+      Object.entries(body).forEach(([k, val]) => fd.append(k, val === null ? '' : String(val)));
       if (logo) fd.append('shop_image', logo);
       if (banner) fd.append('cover_image', banner);
       body = fd;
@@ -188,6 +216,36 @@ export function ProfilePage() {
                           ))}
                         </Select>
                       </Field>
+                    )}
+                    {shop.data?.building_name !== undefined && (
+                      <div className="grid gap-4 rounded-md border border-line p-3 sm:col-span-2 sm:grid-cols-2" data-testid="in-building">
+                        <div className="sm:col-span-2">
+                          <p className="text-sm font-medium">Orders from your own building</p>
+                          <p className="text-xs text-ink-subtle">
+                            Customers in the same building pay a small charge by floors instead of a distance fee, and you deliver them yourself unless you choose a rider.
+                          </p>
+                        </div>
+                        <Field label="Building / society name" error={e.building_name?.message}>
+                          <Input placeholder="e.g. Green Heights Tower B" {...register('building_name')} />
+                        </Field>
+                        <Field label="Your shop's floor" hint="0 = ground floor, -1 = basement" error={e.building_floor?.message}>
+                          <Input inputMode="numeric" {...register('building_floor')} />
+                        </Field>
+                        <Field label="Lift in the building">
+                          <Select {...register('building_has_lift')}>
+                            <option value="">Not set</option>
+                            <option value="yes">Yes</option>
+                            <option value="no">No lift</option>
+                          </Select>
+                        </Field>
+                        <Field
+                          label="Your charge inside the building (₹)"
+                          hint="Leave empty to use TheNearByShop's rate by floors. 0 = free."
+                          error={e.in_building_delivery_charge?.message}
+                        >
+                          <Input inputMode="decimal" {...register('in_building_delivery_charge')} />
+                        </Field>
+                      </div>
                     )}
                   </>
                 )}

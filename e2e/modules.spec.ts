@@ -365,3 +365,27 @@ test('delivery choice: take over an order no rider was found for, then hand it b
   await expect(page.getByTestId('delivery-choice')).toContainText('TheNearByShop delivery partner');
   await expect(page.getByRole('button', { name: 'Out for delivery' })).toHaveCount(0);
 });
+
+test('business profile: the shop building, floor, lift and its own in-building charge are saved', async ({ page }) => {
+  await login(page);
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: /Business profile|Profile/ }).first().click();
+  const box = page.getByTestId('in-building');
+  await box.getByLabel('Building / society name').fill('Green Heights Tower B');
+  await box.getByLabel("Your shop's floor").fill('abc');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(box.getByText('Floor number (0 = ground, -1 = basement)')).toBeVisible();
+  await box.getByLabel("Your shop's floor").fill('1');
+  await box.getByLabel('Lift in the building').selectOption('no');
+  await box.getByLabel('Your charge inside the building (₹)').fill('15');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByText('Business profile saved')).toBeVisible();
+  // Leave and come back (the mock API keeps its data until a full reload).
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: /^Orders/ }).first().click();
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: /Business profile|Profile/ }).first().click();
+  await expect(page.getByTestId('in-building').getByLabel('Building / society name')).toHaveValue('Green Heights Tower B');
+  await expect(page.getByTestId('in-building').getByLabel('Lift in the building')).toHaveValue('no');
+  await expect(page.getByTestId('in-building').getByLabel('Your charge inside the building (₹)')).toHaveValue('15');
+});
