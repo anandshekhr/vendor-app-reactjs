@@ -40,7 +40,25 @@ import { deductCachedStock, refreshCachedProduct, refreshCatalogue, findCachedBy
 import { BarcodeScanner } from '@/features/scanner/BarcodeScanner';
 import { useLazyPosLookupBarcodeQuery, usePosCheckoutMutation, usePosTabsQuery } from './api';
 import { OpenTabDialog } from './OpenTabDialog';
-import { cartCleared, customerChanged, estimateTotal, itemCount, lineRemoved, paymentMethodChanged, productAdded, quantitySet } from './posSlice';
+import {
+  addonAdded,
+  addonRemoved,
+  cartCleared,
+  checkoutItems,
+  customerChanged,
+  estimateTotal,
+  itemCount,
+  lineIncremented,
+  lineLabel,
+  lineRemoved,
+  lineUnitPrice,
+  MAX_ADDON_AMOUNT,
+  MAX_ADDONS_PER_LINE,
+  paymentMethodChanged,
+  productAdded,
+  quantitySet,
+  type CartLine,
+} from './posSlice';
 import { createOfflineSale, isCatalogueStale, isOfflinePaymentAllowed, OfflinePolicyError } from './offlineSale';
 
 const PAYMENT_METHODS: { value: PosPaymentMethod; label: string }[] = [
@@ -48,6 +66,56 @@ const PAYMENT_METHODS: { value: PosPaymentMethod; label: string }[] = [
   { value: 'upi', label: 'UPI' },
   { value: 'card', label: 'Card' },
 ];
+
+/** "+ Extra" on a cart line: the cashier names the extra and types its price (per unit), e.g. Special masala 20. */
+function AddonForm({ line, onAdd }: { line: CartLine; onAdd: (name: string, amount: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [amount, setAmount] = useState('');
+  const value = Number(amount);
+  const amountInvalid = amount.trim() !== '' && (!Number.isFinite(value) || value < 0 || value > MAX_ADDON_AMOUNT);
+  const canAdd = name.trim() !== '' && amount.trim() !== '' && !amountInvalid;
+  if (line.addons.length >= MAX_ADDONS_PER_LINE) return null;
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-1 text-xs font-medium text-brand-700 hover:underline" aria-label={`Add an extra to ${line.product.name}`}>
+        + Extra
+      </button>
+    );
+  }
+  const submit = () => {
+    if (!canAdd) return;
+    onAdd(name, value);
+    setName('');
+    setAmount('');
+    setOpen(false);
+  };
+  return (
+    <form
+      className="mt-1.5 flex items-center gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <Input aria-label="Extra name" placeholder="e.g. Special masala" className="h-7 min-w-0 flex-1 px-2 text-xs" maxLength={60} autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+      <Input
+        aria-label="Extra amount"
+        placeholder="₹"
+        inputMode="decimal"
+        className={`h-7 w-16 px-2 text-xs ${amountInvalid ? 'border-red-500' : ''}`}
+        value={amount}
+        onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))}
+      />
+      <Button type="submit" size="sm" className="h-7 px-2 text-xs" disabled={!canAdd}>
+        Add
+      </Button>
+      <button type="button" onClick={() => setOpen(false)} className="text-ink-subtle hover:text-ink" aria-label="Cancel extra">
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </form>
+  );
+}
 
 function ProductTile({ product, onAdd, inCart }: { product: PosProduct; onAdd: () => void; inCart: number }) {
   const out = product.stock <= 0;
@@ -202,12 +270,23 @@ export function PosPage() {
   }, [online, stale, catalogueSyncedAt]);
 
   const filtered = useMemo(() => (category ? results.filter((p) => p.category_name === category) : results), [results, category]);
-  const quantities = useMemo(() => new Map(cart.lines.map((l) => [l.product.id, l.quantity])), [cart.lines]);
+  // Units of each product across its lines (a product can be on two lines with different extras).
+  const quantities = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const l of cart.lines) m.set(l.product.id, (m.get(l.product.id) ?? 0) + l.quantity);
+    return m;
+  }, [cart.lines]);
 
   const addProduct = (p: PosProduct) => {
     const current = quantities.get(p.id) ?? 0;
     if (current + 1 > p.stock) toast.warning(`${p.name}: only ${p.stock} in stock`, 'The server will reject the sale if stock is insufficient.');
     dispatch(productAdded(p));
+  };
+
+  const incrementLine = (l: CartLine) => {
+    const current = quantities.get(l.product.id) ?? 0;
+    if (current + 1 > l.product.stock) toast.warning(`${l.product.name}: only ${l.product.stock} in stock`, 'The server will reject the sale if stock is insufficient.');
+    dispatch(lineIncremented(l.id));
   };
 
   const handleScan = async (code: string) => {
@@ -234,7 +313,7 @@ export function PosPage() {
     try {
       const order = await checkout({
         request: {
-          items: cart.lines.map((l) => ({ product_id: l.product.id, quantity: l.quantity })),
+          items: checkoutItems(cart.lines),
           // Recorded unpaid on the tab; the real method is taken when the tab is settled.
           payment_method: 'cash',
           payment_status: 'pending',
@@ -261,7 +340,7 @@ export function PosPage() {
     try {
       const order = await checkout({
         request: {
-          items: cart.lines.map((l) => ({ product_id: l.product.id, quantity: l.quantity })),
+          items: checkoutItems(cart.lines),
           payment_method: cart.paymentMethod,
           customer_name: cart.customerName.trim(),
           customer_phone: cart.customerPhone.trim() ? normalizeIndianMobile(cart.customerPhone) : '',
@@ -276,7 +355,7 @@ export function PosPage() {
         orderId: order.id,
         createdAt: order.created_at,
         lines: (order.items ?? []).map((i) => ({
-          name: i.product_snapshot?.name ?? `#${i.product}`,
+          name: lineLabel(i.product_snapshot?.name ?? `#${i.product}`, i.product_snapshot?.addons),
           quantity: i.quantity,
           unitPrice: i.unit_price,
           lineTotal: i.line_total ?? Number(i.unit_price) * i.quantity,
@@ -322,7 +401,7 @@ export function PosPage() {
         orderId: null,
         clientReference: sale.clientReference,
         createdAt: sale.createdAt,
-        lines: sale.items.map((i) => ({ name: i.name, quantity: i.quantity, unitPrice: i.unitPrice, lineTotal: Number(i.unitPrice) * i.quantity })),
+        lines: sale.items.map((i) => ({ name: lineLabel(i.name, i.addons), quantity: i.quantity, unitPrice: i.unitPrice, lineTotal: Number(i.unitPrice) * i.quantity })),
         itemTotal: sale.provisionalTotal,
         discount: null,
         tax: null,
@@ -364,21 +443,37 @@ export function PosPage() {
         ) : (
           <ul className="divide-y divide-line">
             {cart.lines.map((l) => {
-              const over = l.quantity > l.product.stock;
+              const over = (quantities.get(l.product.id) ?? 0) > l.product.stock;
+              const unit = lineUnitPrice(l);
               return (
-                <li key={l.product.id} className="px-4 py-2.5">
+                <li key={l.id} className="px-4 py-2.5" data-testid="cart-line">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium">{l.product.name}</p>
-                      <p className="text-xs text-ink-subtle">{formatCurrency(l.product.final_price)} each</p>
+                      <p className="text-xs text-ink-subtle">
+                        {l.addons.length ? `${formatCurrency(l.product.final_price)} + extras = ${formatCurrency(unit)} each` : `${formatCurrency(l.product.final_price)} each`}
+                      </p>
+                      {l.addons.length > 0 && (
+                        <ul className="mt-1 flex flex-wrap gap-1" aria-label={`Extras on ${lineLabel(l.product.name, l.addons)}`}>
+                          {l.addons.map((a, i) => (
+                            <li key={`${a.name}-${i}`} className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-800">
+                              + {a.name} {formatCurrency(a.amount)}
+                              <button type="button" onClick={() => dispatch(addonRemoved({ lineId: l.id, index: i }))} aria-label={`Remove extra ${a.name}`} className="hover:text-red-600">
+                                <X className="h-3 w-3" />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <AddonForm line={l} onAdd={(name, amount) => dispatch(addonAdded({ lineId: l.id, name, amount }))} />
                     </div>
-                    <button type="button" onClick={() => dispatch(lineRemoved(l.product.id))} className="text-ink-subtle hover:text-red-600" aria-label={`Remove ${l.product.name}`}>
+                    <button type="button" onClick={() => dispatch(lineRemoved(l.id))} className="text-ink-subtle hover:text-red-600" aria-label={`Remove ${l.product.name}`}>
                       <X className="h-4 w-4" />
                     </button>
                   </div>
                   <div className="mt-1.5 flex items-center justify-between">
                     <div className="flex items-center gap-1">
-                      <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => dispatch(quantitySet({ productId: l.product.id, quantity: l.quantity - 1 }))} aria-label="Decrease quantity">
+                      <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => dispatch(quantitySet({ lineId: l.id, quantity: l.quantity - 1 }))} aria-label="Decrease quantity">
                         <Minus className="h-3 w-3" />
                       </Button>
                       <Input
@@ -386,13 +481,13 @@ export function PosPage() {
                         className="h-7 w-14 px-1 text-center"
                         inputMode="numeric"
                         value={l.quantity}
-                        onChange={(e) => dispatch(quantitySet({ productId: l.product.id, quantity: Number(e.target.value.replace(/\D/g, '')) || 0 }))}
+                        onChange={(e) => dispatch(quantitySet({ lineId: l.id, quantity: Number(e.target.value.replace(/\D/g, '')) || 0 }))}
                       />
-                      <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => addProduct(l.product)} aria-label="Increase quantity">
+                      <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => incrementLine(l)} aria-label="Increase quantity">
                         <Plus className="h-3 w-3" />
                       </Button>
                     </div>
-                    <span className="text-sm font-semibold tabular">{formatCurrency(Number(l.product.final_price) * l.quantity)}</span>
+                    <span className="text-sm font-semibold tabular">{formatCurrency(unit * l.quantity)}</span>
                   </div>
                   {over && (
                     <p className="mt-1 flex items-center gap-1 text-xs text-amber-700">

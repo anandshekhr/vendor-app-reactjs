@@ -319,8 +319,11 @@ export function createMockDb() {
     const lines = new Map<string, { product_id: number | null; name: string; quantity: number; unit_price: string | number; line_total: number }>();
     for (const o of rounds)
       for (const i of o.items ?? []) {
-        const k = `${i.product}:${i.unit_price}`;
-        const line = lines.get(k) ?? { product_id: i.product, name: String(i.product_snapshot?.name ?? `#${i.product}`), quantity: 0, unit_price: i.unit_price, line_total: 0 };
+        const addons = i.product_snapshot?.addons ?? [];
+        const k = `${i.product}:${i.unit_price}:${addons.map((a) => a.name).join('|')}`;
+        const base = String(i.product_snapshot?.name ?? `#${i.product}`);
+        const name = addons.length ? `${base} + ${addons.map((a) => a.name).join(', ')}` : base;
+        const line = lines.get(k) ?? { product_id: i.product, name, quantity: 0, unit_price: i.unit_price, line_total: 0 };
         line.quantity += i.quantity;
         line.line_total += Number(i.unit_price) * i.quantity;
         lines.set(k, line);
@@ -961,11 +964,28 @@ export function createMockDb() {
         if (p.stock < q) return [400, { items: `Insufficient stock for "${p.name}" (available: ${p.stock}).` }];
       }
       const orderId = Math.max(...orders.map((o) => o.id)) + 1;
-      const items = [...qty].map(([id, q], i) => {
+      // Like the server: one line per product + extras; the extras are added to the unit price.
+      const lineQty = new Map<string, { id: number; addons: { name: string; amount: string }[]; q: number }>();
+      for (const it of body.items) {
+        const addons = (it.addons ?? []).map((a: { name: string; amount: string | number }) => ({ name: String(a.name).trim(), amount: Number(a.amount).toFixed(2) }));
+        if (addons.length > 10 || addons.some((a: { name: string; amount: string }) => !a.name || Number(a.amount) < 0 || Number.isNaN(Number(a.amount)))) {
+          return [400, { items: [{ addons: ['Each extra needs a name and an amount of 0 or more (at most 10).'] }] }];
+        }
+        const k = `${it.product_id}|${JSON.stringify(addons)}`;
+        const line = lineQty.get(k) ?? { id: it.product_id, addons, q: 0 };
+        line.q += it.quantity;
+        lineQty.set(k, line);
+      }
+      for (const [id, q] of qty) {
         const p = products.find((x) => x.id === id)!;
         recordMovement(p, 'sale', 'subtract', q, p.stock, p.stock - q, { reference: `POS order #${orderId}`, vendor_order_id: orderId });
         p.stock -= q;
-        return { id: Date.now() + i, order: 0, product: id, product_snapshot: { id, name: p.name, sku: p.sku }, quantity: q, unit_price: finalPrice(p).toFixed(2), line_total: (finalPrice(p) * q).toFixed(2) };
+      }
+      const items = [...lineQty.values()].map(({ id, addons, q }, i) => {
+        const p = products.find((x) => x.id === id)!;
+        const unit = finalPrice(p) + addons.reduce((s, a) => s + Number(a.amount), 0);
+        const snapshot = addons.length ? { id, name: p.name, sku: p.sku, base_price: finalPrice(p).toFixed(2), addons } : { id, name: p.name, sku: p.sku };
+        return { id: Date.now() + i, order: 0, product: id, product_snapshot: snapshot, quantity: q, unit_price: unit.toFixed(2), line_total: (unit * q).toFixed(2) };
       });
       const itemTotal = items.reduce((s, i) => s + Number(i.line_total), 0);
       const discount = Number(body.discount_amount ?? 0);

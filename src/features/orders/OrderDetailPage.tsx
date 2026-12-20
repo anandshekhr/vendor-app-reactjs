@@ -172,6 +172,11 @@ export function OrderDetailPage() {
                         <td className="px-4 py-2.5">
                           <p className="font-medium">{item.product_snapshot?.name ?? `Product #${item.product}`}</p>
                           {item.product_snapshot?.sku && <p className="text-xs text-ink-subtle">SKU {item.product_snapshot.sku}</p>}
+                          {item.product_snapshot?.addons?.map((a, ai) => (
+                            <p key={ai} className="text-xs text-ink-subtle">
+                              + {a.name} ({formatCurrency(a.amount)})
+                            </p>
+                          ))}
                         </td>
                         <td className="px-4 py-2.5 text-right tabular">{item.quantity}</td>
                         <td className="px-4 py-2.5 text-right tabular">{formatCurrency(item.unit_price)}</td>

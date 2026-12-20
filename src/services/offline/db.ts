@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { PosPaymentMethod, PosProduct, StockOperation } from '@/types/api';
+import type { PosAddon, PosPaymentMethod, PosProduct, StockOperation } from '@/types/api';
 
 export interface CachedProduct extends PosProduct {
   /** Lower-cased name/sku/barcode for offline search. */
@@ -26,9 +26,11 @@ export interface OfflineSaleItem {
   name: string;
   sku: string;
   barcode: string | null;
-  /** Cached `final_price` at sale time. Provisional — the server re-prices on sync. */
+  /** Cached `final_price` plus the extras, at sale time. Provisional — the server re-prices on sync. */
   unitPrice: string;
   quantity: number;
+  /** POS extras on this line (e.g. "Special masala" 20.00 per unit); sent with the sale on sync. */
+  addons?: PosAddon[];
 }
 
 export interface OfflineSale {

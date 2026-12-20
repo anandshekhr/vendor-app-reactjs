@@ -347,7 +347,8 @@ export interface VendorOrderItem {
   id: number;
   order: number;
   product: number | null;
-  product_snapshot: { id?: number; name?: string; sku?: string; [k: string]: unknown };
+  /** `addons` (POS extras) are already included in `unit_price`; `base_price` is the product price without them. */
+  product_snapshot: { id?: number; name?: string; sku?: string; base_price?: string; addons?: PosAddon[]; [k: string]: unknown };
   quantity: number;
   unit_price: Decimal;
   line_total: Decimal | null;
@@ -616,8 +617,14 @@ export interface PosProduct {
 
 export type PosPaymentMethod = 'cash' | 'card' | 'upi';
 
+/** An extra on a POS line, priced by the cashier (e.g. "Special masala", "20.00" per unit). */
+export interface PosAddon {
+  name: string;
+  amount: string;
+}
+
 export interface PosCheckoutRequest {
-  items: { product_id: number; quantity: number }[];
+  items: { product_id: number; quantity: number; addons?: PosAddon[] }[];
   payment_method: PosPaymentMethod;
   customer_name: string;
   customer_phone: string;

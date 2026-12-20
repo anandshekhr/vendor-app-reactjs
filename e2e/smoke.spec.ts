@@ -463,3 +463,23 @@ test('printing: volume prices, minimum order, sensitive files and order sheets',
   await expect.poll(async () => (await popup).url()).toMatch(/^blob:/);
   expect(errors).toEqual([]);
 });
+
+test('POS: an extra with its own price is added to a line and printed on the receipt', async ({ page }) => {
+  await login(page);
+  await page.goto('/pos');
+  await expect(page.getByText(/Catalogue: \d+ products/)).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: /Add Brown Bread/ }).click();
+  const cartButton = page.getByRole('button', { name: /View cart/ });
+  if (await cartButton.isVisible()) await cartButton.click();
+  const line = page.locator('[data-testid="cart-line"]:visible').first();
+  const before = Number((await line.locator('.tabular').innerText()).replace(/[^\d.]/g, ''));
+  await line.getByRole('button', { name: /Add an extra to Brown Bread/ }).click();
+  await line.getByLabel('Extra name').fill('Butter');
+  await line.getByLabel('Extra amount').fill('15');
+  await line.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(line.getByText('+ Butter')).toBeVisible();
+  await expect(line.locator('.tabular')).toHaveText(new RegExp(String(before + 15)));
+  await page.getByRole('button', { name: /Charge/ }).first().click();
+  await expect(page.getByRole('heading', { name: /Sale #\d+ completed/ })).toBeVisible();
+  await expect(page.getByText('Brown Bread + Butter')).toBeVisible();
+});

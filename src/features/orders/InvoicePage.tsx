@@ -121,6 +121,11 @@ export function InvoicePage() {
                 <td className="py-2">
                   {item.product_snapshot?.name ?? `Product #${item.product}`}
                   {item.product_snapshot?.sku && <span className="block text-xs text-black/60">SKU {String(item.product_snapshot.sku)}</span>}
+                  {item.product_snapshot?.addons?.map((a, ai) => (
+                    <span key={ai} className="block text-xs text-black/60">
+                      + {a.name} ({formatCurrency(a.amount)})
+                    </span>
+                  ))}
                 </td>
                 <td className="py-2 text-right tabular">{item.quantity}</td>
                 <td className="py-2 text-right tabular">{money(item.unit_price)}</td>

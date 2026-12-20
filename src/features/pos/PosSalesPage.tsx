@@ -18,6 +18,7 @@ import { findCandidateMatches, markReconciled, requeueSale, updateConflictedItem
 import { formatCurrency, formatDateTime } from '@/utils/format';
 import { useListVendorOrdersV2Query } from '@/features/orders/api';
 import { runSync } from '@/features/offline-sync/useOfflineSync';
+import { lineLabel } from './lineItems';
 
 function ServerSales() {
   const navigate = useNavigate();
@@ -116,7 +117,7 @@ function ReconcileDialog({ sale, onClose }: { sale: OfflineSale; onClose: () => 
           <p>
             Recorded {formatDateTime(sale.createdAt)} · last attempt {formatDateTime(sale.lastAttemptAt)} · {sale.items.length} item(s) · estimated {formatCurrency(sale.provisionalTotal)}
           </p>
-          <p className="text-ink-muted">{sale.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}</p>
+          <p className="text-ink-muted">{sale.items.map((i) => `${i.quantity}× ${lineLabel(i.name, i.addons)}`).join(', ')}</p>
         </div>
         <div>
           <p className="mb-2 font-medium">Possible matches on the server</p>
