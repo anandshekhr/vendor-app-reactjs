@@ -8,6 +8,7 @@ import { BackendGap } from '@/components/feedback/BackendGap';
 import { useAppSelector } from '@/hooks/store';
 import { Receipt, printReceipt } from '@/services/printing/Receipt';
 import { formatDateTime } from '@/utils/format';
+import { lineLabel } from './lineItems';
 import { useGetOrderFullQuery, useGetOrderQuery } from '@/features/orders/api';
 import { useToast } from '@/hooks/useToast';
 import { usePosConfirmPaymentMutation } from './api';
@@ -65,7 +66,7 @@ export function PosSaleDetailPage() {
                 orderId: o.id,
                 createdAt: o.created_at,
                 lines: (o.items ?? []).map((i) => ({
-                  name: i.product_snapshot?.name ?? `#${i.product}`,
+                  name: lineLabel(i.product_snapshot?.name ?? `#${i.product}`, i.product_snapshot?.addons),
                   quantity: i.quantity,
                   unitPrice: i.unit_price,
                   lineTotal: i.line_total ?? Number(i.unit_price) * i.quantity,
