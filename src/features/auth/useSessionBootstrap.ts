@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { profileApi } from '@/features/profile/api';
 import { printingApi } from '@/features/printing/api';
+import { digitalApi } from '@/features/digital/api';
 import { teamApi } from '@/features/team/api';
 import { useAppDispatch, useAppSelector } from '@/hooks/store';
 import { isApiError } from '@/services/api/errors';
@@ -26,6 +27,8 @@ export function useSessionBootstrap() {
       // Only print shops have print settings (403 otherwise). Never blocks sign-in.
       const printReq = dispatch(printingApi.endpoints.getPrintSettings.initiate(undefined, { forceRefetch: true }));
       // Role and areas for team members. A server without vendor teams answers 404: the login is the owner.
+      // Digital products: 404 while the feature is off on the server, 403 for staff. Never blocks sign-in.
+      const digitalReq = dispatch(digitalApi.endpoints.getDigitalLimits.initiate(undefined, { forceRefetch: true }));
       const teamReq = dispatch(teamApi.endpoints.getTeamMe.initiate(undefined, { forceRefetch: true }));
       try {
         const [shop, me, team] = await Promise.all([
@@ -39,6 +42,10 @@ export function useSessionBootstrap() {
         const isPrintShop = await printReq.unwrap().then(
           () => true,
           (err) => (isApiError(err) && err.isNetworkError ? Boolean(cached?.isPrintShop) : false),
+        );
+        const digitalProducts = await digitalReq.unwrap().then(
+          () => true,
+          (err) => (isApiError(err) && err.isNetworkError ? Boolean(cached?.digitalProducts) : false),
         );
         if (cancelled) return;
         const type = businessTypeFromShop(shop);
@@ -57,6 +64,7 @@ export function useSessionBootstrap() {
             latitude: loc?.latitude != null ? Number(loc.latitude) : null,
             longitude: loc?.longitude != null ? Number(loc.longitude) : null,
             isPrintShop,
+            digitalProducts,
             role: team?.role ?? 'owner',
             roleLabel: team?.role_label ?? 'Owner',
             areas: team && team.role !== 'owner' ? team.areas : undefined,
@@ -81,6 +89,7 @@ export function useSessionBootstrap() {
         shopReq.unsubscribe();
         meReq.unsubscribe();
         printReq.unsubscribe();
+        digitalReq.unsubscribe();
         teamReq.unsubscribe();
       }
     })();

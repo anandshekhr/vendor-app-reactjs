@@ -18,6 +18,8 @@ export interface BusinessSnapshot {
   longitude: number | null;
   /** The shop takes printing & photocopy orders (has a print-shop profile on the API). */
   isPrintShop?: boolean;
+  /** Digital products are on for this shop (GET .../digital-products/limits/ answers; 404 while switched off). */
+  digitalProducts?: boolean;
   /** Who this login is in the shop. Missing on snapshots from before vendor teams: treat as owner. */
   role?: TeamRole;
   roleLabel?: string;

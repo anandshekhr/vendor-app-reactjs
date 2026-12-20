@@ -24,6 +24,8 @@ export type Capability =
   | 'printing'
   /** Customers' product subscriptions (repeat deliveries). */
   | 'subscriptions'
+  /** PDFs sold to read online or download: the server has digital products switched on for this shop. */
+  | 'digital'
   | 'billing'
   | 'documents'
   /** The shop's team (owner only). */
@@ -68,6 +70,7 @@ const AREA_OF: Record<Capability, TeamArea | null> = {
   profile: 'store_settings',
   documents: 'documents',
   printing: 'printing',
+  digital: 'catalogue',
   team: 'team',
   settings: null,
 };
@@ -90,4 +93,9 @@ export function capabilitiesFor(type: BusinessType | null, areas?: readonly Team
 export function areasAllow(areas: readonly TeamArea[] | null | undefined, capability: Capability): boolean {
   const area = AREA_OF[capability];
   return !areas || area === null || areas.includes(area);
+}
+
+/** Digital products: a product-selling shop, the feature on for it on the server, and a role that manages the catalogue. */
+export function digitalAllowed(type: BusinessType | null, featureOn: boolean, areas?: readonly TeamArea[] | null): boolean {
+  return (type === 'product' || type === 'hybrid') && featureOn && areasAllow(areas, 'digital');
 }

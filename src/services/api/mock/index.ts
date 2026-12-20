@@ -648,6 +648,26 @@ on('GET', '/api/v1/print-shop/agent/latest/', () => [200, {
   uploaded_at: '2026-12-12T10:00:00Z',
   download_url: 'https://api.example.com/api/v1/print-shop/agent/download/',
 }]);
+// ─── Digital products (api-services apps.digital) ───
+const DG = '/vendor/dashboard/api/digital-products';
+on('GET', `${DG}/limits/`, ({ db }) => db.digital.limits());
+on('GET', `${DG}/categories/`, ({ db }) => db.digital.categories());
+on('GET', `${DG}/analytics/`, ({ db }) => db.digital.analytics());
+on('GET', `${DG}/`, ({ db, query }) => {
+  const rows = db.digital.list(query);
+  return rows ? [200, paginate(rows, query)] : [404, { detail: 'Digital products are not available.' }];
+});
+on('POST', `${DG}/`, ({ db, body }) => db.digital.create(body));
+on('GET', `${DG}/:id/`, ({ db, params }) => db.digital.detail(Number(params.id)));
+on('PATCH', `${DG}/:id/`, ({ db, params, body }) => db.digital.update(Number(params.id), body));
+on('DELETE', `${DG}/:id/`, ({ db, params }) => db.digital.remove(Number(params.id)));
+on('POST', `${DG}/:id/upload/`, ({ db, params, body }) => db.digital.upload(Number(params.id), body));
+on('GET', `${DG}/:id/status/`, ({ db, params }) => db.digital.status(Number(params.id)));
+on('POST', `${DG}/:id/retry/`, ({ db, params }) => db.digital.retry(Number(params.id)));
+on('POST', `${DG}/:id/publish/`, ({ db, params }) => db.digital.publish(Number(params.id)));
+on('POST', `${DG}/:id/unpublish/`, ({ db, params }) => db.digital.unpublish(Number(params.id)));
+on('GET', `${DG}/:id/pages/:page/`, ({ db, params }) => db.digital.page(Number(params.id)));
+
 on('GET', `${PS}/stations/`, ({ db }) => db.printing.stations());
 on('POST', `${PS}/stations/`, ({ db, body }) => db.printing.saveStation(body ?? {}));
 on('PATCH', `${PS}/stations/:id/`, ({ db, body, params }) => db.printing.saveStation(body ?? {}, Number(params.id)));

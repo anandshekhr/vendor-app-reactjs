@@ -58,6 +58,8 @@ const BillingPage = page(() => import('@/features/billing/BillingPage'), 'Billin
 const HelpPage = page(() => import('@/features/help/HelpPage'), 'HelpPage');
 const ReportsPage = page(() => import('@/features/reports/ReportsPage'), 'ReportsPage');
 const TeamPage = page(() => import('@/features/team/TeamPage'), 'TeamPage');
+const DigitalProductsPage = page(() => import('@/features/digital/DigitalProductsPage'), 'DigitalProductsPage');
+const DigitalProductFormPage = page(() => import('@/features/digital/DigitalProductFormPage'), 'DigitalProductFormPage');
 
 const gated = (capability: Capability, element: ReactNode) => <RequireCapability capability={capability}>{element}</RequireCapability>;
 const publicPage = (element: ReactNode) => <Suspense fallback={<FullPageSpinner />}>{element}</Suspense>;
@@ -92,6 +94,9 @@ export const routes: RouteObject[] = [
       { path: 'products/new', element: gated('products', <ProductFormPage />) },
       { path: 'products/catalog', element: gated('products', <CatalogImportPage />) },
       { path: 'products/:id', element: gated('products', <ProductFormPage />) },
+      { path: 'digital-products', element: gated('digital', <DigitalProductsPage />) },
+      { path: 'digital-products/new', element: gated('digital', <DigitalProductFormPage />) },
+      { path: 'digital-products/:id', element: gated('digital', <DigitalProductFormPage />) },
       { path: 'inventory', element: gated('inventory', <InventoryPage />) },
       { path: 'inventory/movements', element: gated('inventory', <MovementsPage />) },
       { path: 'inventory/low-stock', element: gated('inventory', <LowStockPage />) },

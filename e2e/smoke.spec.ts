@@ -13,7 +13,7 @@ test('product vendor: login, dashboard and product-only navigation', async ({ pa
   await openNav(page);
   const nav = page.getByRole('navigation', { name: 'Main navigation' }).last();
   await expect(nav.getByRole('link', { name: 'Point of Sale' })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Products' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Products', exact: true })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Bookings' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
