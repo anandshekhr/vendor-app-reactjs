@@ -8,6 +8,7 @@ import { OfflineBanner } from '@/components/feedback/OfflineBanner';
 import { DuesBanner } from '@/features/billing/DuesBanner';
 import { useActivityPolling } from '@/features/notifications/useActivityPolling';
 import { useOfflineSync } from '@/features/offline-sync/useOfflineSync';
+import { usePhotoUploadSync } from '@/features/products/photoUploads';
 import { usePushNotifications } from '@/services/push/usePushNotifications';
 import { Sidebar, SidebarNav } from './Sidebar';
 import { Topbar } from './Topbar';
@@ -20,6 +21,7 @@ export function AppShell() {
   const location = useLocation();
   useActivityPolling();
   useOfflineSync();
+  usePhotoUploadSync();
   usePushNotifications();
 
   useEffect(() => {
