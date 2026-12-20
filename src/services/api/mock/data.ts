@@ -456,6 +456,10 @@ export function createMockDb() {
     minimum_order: '99.00',
     free_delivery_threshold: '499.00',
     delivery_mode: 'thenearbyshop',
+    building_name: '',
+    building_floor: null,
+    building_has_lift: null,
+    in_building_delivery_charge: null,
     is_accepting_orders: !billingOverdue, // billing closed it for overdue dues
     is_service_provider: mockType !== 'product',
     business_type: mockType,

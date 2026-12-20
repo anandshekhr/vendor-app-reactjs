@@ -79,6 +79,7 @@ export function DeliveryChoicePanel({ orderId, choice }: { orderId: number; choi
             </span>
           )}
         </div>
+        {choice.in_building && <Badge tone="info">Same building as your shop</Badge>}
         {byShop && Number(choice.delivery_charge) > 0 && <Badge tone="success">{formatCurrency(choice.delivery_charge)} delivery charge to you</Badge>}
       </div>
       {(choice.can_switch_to_shop || choice.can_switch_to_thenearbyshop) && (

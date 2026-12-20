@@ -100,6 +100,13 @@ export interface ShopProfile {
   free_delivery_threshold: Decimal;
   /** Who delivers this shop's orders by default (api-services Shop.delivery_mode). Missing on older servers. */
   delivery_mode?: DeliveryMode;
+  /** In-building delivery (api-services orders/services/in_building.py). Missing on older servers. */
+  building_name?: string;
+  /** The shop's floor: 0 = ground, negative = basement. */
+  building_floor?: number | null;
+  building_has_lift?: boolean | null;
+  /** The shop's own charge for orders inside its building (0 = free); null = the platform's floor-based rate. */
+  in_building_delivery_charge?: Decimal | null;
   is_accepting_orders: boolean;
   /** Billing closed the shop for overdue subscription dues; it can't be reopened until they're paid. */
   paused_for_dues?: boolean;
@@ -227,6 +234,8 @@ export interface DeliveryChoice {
   delivery_charge: Decimal;
   /** The delivery charge is the shop's when it delivers. */
   delivery_charge_to: 'shop' | 'thenearbyshop';
+  /** The customer is in the shop's own building (in-building rate; the shop delivers by default). */
+  in_building?: boolean;
 }
 
 /** Rider-search state from api-services delivery_platform/vendor_delivery.py. */
