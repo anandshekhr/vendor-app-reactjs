@@ -33,6 +33,7 @@ test('categories: adding a service category makes a product shop hybrid', async 
 test('self-registration: a hybrid application needs a product and a service category, then hours & staff', async ({ page }) => {
   await page.goto('/login');
   await page.getByRole('link', { name: 'Register your business' }).click();
+  await page.getByRole('button', { name: 'Register your shop' }).first().click();
   await page.getByLabel('Mobile number').fill('9812345679');
   await page.getByRole('button', { name: 'Send OTP' }).click();
   await page.getByLabel('OTP').fill('1234');
@@ -54,7 +55,8 @@ test('self-registration: a hybrid application needs a product and a service cate
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByLabel('Shop address')).toBeVisible();
   // Hybrid applications get both extra steps.
-  await expect(page.getByText('Hours & staff').first()).toBeVisible();
+  await expect(page.getByText('Hours & photos').first()).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Onboarding progress' }).getByText(/Staff$/)).toBeVisible();
   await expect(page.getByText('Starter products').first()).toBeVisible();
 });
 

@@ -32,7 +32,7 @@ export function ApplicationStatusPage() {
     if (!isValidIndianMobile(phone)) return setError('Enter a valid 10-digit mobile number.');
     setError(undefined);
     try {
-      await sendOtp(toIndianE164(phone)).unwrap();
+      await sendOtp({ phone: toIndianE164(phone) }).unwrap();
       setOtpSent(true);
     } catch (err) {
       setError(isApiError(err) ? err.message : 'Could not send OTP.');

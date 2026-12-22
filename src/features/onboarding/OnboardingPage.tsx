@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Check, CheckCircle2, LocateFixed, Package, Plus, Trash2 } from 'lucide-react';
-import { Badge, Button, Card, CardBody, Checkbox, Field, Input, Spinner, Textarea } from '@/components/ui';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { Check, CheckCircle2, Package, Plus, Trash2 } from 'lucide-react';
+import { Badge, Button, Card, CardBody, Checkbox, Field, Input, Spinner } from '@/components/ui';
 import { Logo } from '@/components/layout/Logo';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { BackendGap } from '@/components/feedback/BackendGap';
@@ -21,7 +21,21 @@ import {
 } from './api';
 import { buildApplicationFormData, validateStep, type OnboardingDraft, type StepId } from './draft';
 import { StarterProductPicker } from './StarterProductPicker';
+import { LocationStep } from './LocationStep';
+import { StorefrontStep } from './StorefrontStep';
+import { OnboardingLanding } from './OnboardingLanding';
+import { clearReferral, referralToken, rememberReferral } from './referral';
 import { minStarterProducts, toStarterItems, type StarterDraft } from './starterProducts';
+
+const SHORT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+function hoursSummary(hours: OnboardingDraft['shopHours']): string {
+  const open = hours.filter((h) => h.open);
+  if (!open.length) return 'Closed';
+  const groups = new Map<string, string[]>();
+  for (const h of open) groups.set(`${h.start_time}–${h.end_time}`, [...(groups.get(`${h.start_time}–${h.end_time}`) ?? []), SHORT_DAYS[h.day_of_week]]);
+  return [...groups].map(([time, days]) => `${days.length === 7 ? 'Every day' : days.join(', ')} ${time}`).join('; ');
+}
 
 const titleCaseStatus = (status?: string) => (status ? status.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()) : 'Submitted');
 
@@ -50,14 +64,20 @@ const initialDraft: OnboardingDraft = {
   accountNumber: '',
   ifsc: '',
   upiId: '',
-  shopHours: DAYS.map((_, d) => ({ day_of_week: d, start_time: '10:00', end_time: '20:00', open: d < 6 })),
+  shopHours: DAYS.map((_, d) => ({ day_of_week: d, start_time: '09:00', end_time: '21:00', open: d < 6 })),
+  logo: null,
+  coverImage: null,
   employees: [],
   files: { business_license_files: [], id_proof_files: [], bank_detail_files: [], supporting_files: [] },
   acceptTerms: false,
 };
 
 export function OnboardingPage() {
+  const location = useLocation();
   const [draft, setDraft] = useState<OnboardingDraft>(initialDraft);
+  // The landing page first, unless the link asks for the form (?start) or they're already part-way through.
+  const [started, setStarted] = useState(() => new URLSearchParams(location.search).has('start'));
+  useEffect(() => rememberReferral(location.search), [location.search]);
   const [stepIndex, setStepIndex] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState<VendorApplication | null>(null);
@@ -71,7 +91,6 @@ export function OnboardingPage() {
   const [verifyOtp, verifyState] = useVerifyOnboardingOtpMutation();
   const [submit, submitState] = useSubmitApplicationMutation();
   const [otpSent, setOtpSent] = useState(false);
-  const [locating, setLocating] = useState(false);
 
   const steps: { id: StepId; label: string }[] = useMemo(
     () => [
@@ -79,7 +98,8 @@ export function OnboardingPage() {
       { id: 'business', label: 'Business' },
       { id: 'categories', label: 'Categories' },
       { id: 'address', label: 'Location' },
-      ...(draft.businessType !== 'product' ? [{ id: 'service' as StepId, label: 'Hours & staff' }] : []),
+      { id: 'storefront', label: 'Hours & photos' },
+      ...(draft.businessType !== 'product' ? [{ id: 'service' as StepId, label: 'Staff' }] : []),
       { id: 'documents', label: 'Tax & documents' },
       { id: 'review', label: 'Review' },
     ],
@@ -89,6 +109,7 @@ export function OnboardingPage() {
   const progressIndex = stage === 'form' ? stepIndex : progress.length - 1;
   const step = steps[Math.min(stepIndex, steps.length - 1)];
   const set = <K extends keyof OnboardingDraft>(key: K, value: OnboardingDraft[K]) => setDraft((d) => ({ ...d, [key]: value }));
+  const update = (patch: Partial<OnboardingDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const flatCategories = useMemo(
     () => flatten(categories.data ?? []).filter((c) => draft.businessType === 'hybrid' || c.category_type === draft.businessType),
     [categories.data, draft.businessType],
@@ -101,14 +122,17 @@ export function OnboardingPage() {
   const next = () => {
     const errs = validateStep(step.id, { ...draft, categoryTypes });
     setErrors(errs);
-    if (Object.keys(errs).length === 0) setStepIndex((i) => Math.min(i + 1, steps.length - 1));
+    if (Object.keys(errs).length === 0) {
+      setStepIndex((i) => Math.min(i + 1, steps.length - 1));
+      window.scrollTo?.({ top: 0 });
+    }
   };
 
   const onSendOtp = async () => {
     if (!isValidIndianMobile(draft.phone)) return setErrors({ phone: 'Enter a valid 10-digit mobile number.' });
     setErrors({});
     try {
-      await sendOtp(toIndianE164(draft.phone)).unwrap();
+      await sendOtp({ phone: toIndianE164(draft.phone), attribution_token: referralToken() }).unwrap();
       setOtpSent(true);
     } catch (err) {
       setErrors({ phone: isApiError(err) ? err.message : 'Could not send OTP.' });
@@ -117,7 +141,7 @@ export function OnboardingPage() {
 
   const onVerifyOtp = async () => {
     try {
-      const res = await verifyOtp({ phone: toIndianE164(draft.phone), otp: draft.otp }).unwrap();
+      const res = await verifyOtp({ phone: toIndianE164(draft.phone), otp: draft.otp, attribution_token: referralToken() }).unwrap();
       if (res.verified) {
         set('phoneVerified', true);
         setErrors({});
@@ -127,28 +151,13 @@ export function OnboardingPage() {
     }
   };
 
-  const locate = () => {
-    if (!navigator.geolocation) return setErrors({ location: 'Location is not available in this browser.' });
-    setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setDraft((d) => ({ ...d, latitude: pos.coords.latitude.toFixed(6), longitude: pos.coords.longitude.toFixed(6) }));
-        setLocating(false);
-      },
-      () => {
-        setErrors({ location: 'Location permission denied. The address will be geocoded instead.' });
-        setLocating(false);
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    );
-  };
-
   const onSubmit = async () => {
     const errs = validateStep('review', { ...draft, categoryTypes });
     setErrors(errs);
     if (Object.keys(errs).length) return;
     try {
-      const res = await submit(buildApplicationFormData(draft)).unwrap();
+      const res = await submit(buildApplicationFormData(draft, referralToken())).unwrap();
+      clearReferral();
       setSubmitted(res);
       setStage(res.selection_token && res.requires_starter_products !== false ? 'products' : 'done');
       window.scrollTo?.({ top: 0 });
@@ -222,6 +231,16 @@ export function OnboardingPage() {
           </Link>
         </div>
       </header>
+      {!started ? (
+        <main className="mx-auto max-w-5xl px-4 py-6">
+          <OnboardingLanding
+            onStart={() => {
+              setStarted(true);
+              window.scrollTo?.({ top: 0 });
+            }}
+          />
+        </main>
+      ) : (
       <main className="mx-auto max-w-4xl px-4 py-6">
         <h1 className="text-xl font-semibold">Register your business</h1>
         <p className="mt-1 text-sm text-ink-muted">Applications are reviewed by TheNearByShop before your shop goes live.</p>
@@ -331,7 +350,6 @@ export function OnboardingPage() {
                     ))}
                   </div>
                 </fieldset>
-                <BackendGap gap="G-3" title="Business description, logo and delivery/service coverage are set after approval" className="sm:col-span-2" />
               </div>
             )}
 
@@ -366,49 +384,14 @@ export function OnboardingPage() {
               </>
             )}
 
-            {step.id === 'address' && (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Shop address" error={errors.address} required className="sm:col-span-2">
-                  <Textarea rows={2} value={draft.address} onChange={(e) => set('address', e.target.value)} />
-                </Field>
-                <Field label="City" error={errors.city} required>
-                  <Input value={draft.city} onChange={(e) => set('city', e.target.value)} />
-                </Field>
-                <Field label="State" error={errors.state} required>
-                  <Input value={draft.state} onChange={(e) => set('state', e.target.value)} />
-                </Field>
-                <Field label="PIN code" error={errors.zipCode} required>
-                  <Input inputMode="numeric" maxLength={6} value={draft.zipCode} onChange={(e) => set('zipCode', e.target.value.replace(/\D/g, ''))} />
-                </Field>
-                <div className="space-y-1.5">
-                  <span className="block text-sm font-medium">Map location</span>
-                  <Button variant="outline" onClick={locate} loading={locating} leftIcon={<LocateFixed className="h-4 w-4" />}>
-                    {draft.latitude ? `${draft.latitude}, ${draft.longitude}` : 'Use my current location'}
-                  </Button>
-                  {errors.location && <p className="text-xs text-amber-700">{errors.location}</p>}
-                  <p className="text-xs text-ink-subtle">Optional — otherwise the address is geocoded by the server.</p>
-                </div>
-              </div>
-            )}
+            {step.id === 'address' && <LocationStep draft={draft} errors={errors} update={update} />}
+
+            {step.id === 'storefront' && <StorefrontStep draft={draft} errors={errors} update={update} />}
 
             {step.id === 'service' && (
               <>
                 <div>
-                  <h2 className="text-sm font-semibold">Opening hours</h2>
-                  {errors.shopHours && <p className="text-sm text-red-600" role="alert">{errors.shopHours}</p>}
-                  <div className="mt-2 space-y-2">
-                    {draft.shopHours.map((h, i) => (
-                      <div key={h.day_of_week} className="flex flex-wrap items-center gap-2">
-                        <label className="flex w-32 items-center gap-2 text-sm">
-                          <Checkbox checked={h.open} onChange={(e) => set('shopHours', draft.shopHours.map((x, j) => (j === i ? { ...x, open: e.target.checked } : x)))} /> {DAYS[h.day_of_week]}
-                        </label>
-                        <Input type="time" aria-label={`${DAYS[h.day_of_week]} opens`} className="w-32" disabled={!h.open} value={h.start_time} onChange={(e) => set('shopHours', draft.shopHours.map((x, j) => (j === i ? { ...x, start_time: e.target.value } : x)))} />
-                        <Input type="time" aria-label={`${DAYS[h.day_of_week]} closes`} className="w-32" disabled={!h.open} value={h.end_time} onChange={(e) => set('shopHours', draft.shopHours.map((x, j) => (j === i ? { ...x, end_time: e.target.value } : x)))} />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                <div>
+                  <p className="mb-3 text-sm text-ink-muted">Who takes bookings at your shop. Each person is bookable during your opening hours; you can set their own hours later.</p>
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-semibold">Employees</h2>
                     <Button size="sm" variant="outline" leftIcon={<Plus className="h-3.5 w-3.5" />} onClick={() => set('employees', [...draft.employees, { client_id: uuid(), full_name: '', phone: '', role: '', specialties: '' }])}>
@@ -495,6 +478,9 @@ export function OnboardingPage() {
                     ['Type', draft.businessType === 'hybrid' ? 'Products and services' : draft.businessType === 'service' ? 'Service provider' : 'Product vendor'],
                     ['Categories', flatCategories.filter((c) => draft.categoryIds.includes(c.id)).map((c) => c.name).join(', ')],
                     ['Address', `${draft.address}, ${draft.city}, ${draft.state} ${draft.zipCode}`],
+                    ['Map pin', draft.latitude ? `${Number(draft.latitude).toFixed(5)}, ${Number(draft.longitude).toFixed(5)}` : 'From the address'],
+                    ['Open', hoursSummary(draft.shopHours)],
+                    ['Photos', [draft.logo && 'logo', draft.coverImage && 'cover photo'].filter(Boolean).join(' and ') || 'None yet'],
                     ['GSTIN', draft.gstTaxId || '—'],
                     ['Documents', `${Object.values(draft.files).flat().length} file(s)`],
                     ['Payout account', draft.accountNumber ? `•••• ${draft.accountNumber.replace(/\s/g, '').slice(-4)} · ${draft.ifsc}` : 'Add later'],
@@ -542,6 +528,7 @@ export function OnboardingPage() {
         </Card>
         )}
       </main>
+      )}
     </div>
   );
 }
