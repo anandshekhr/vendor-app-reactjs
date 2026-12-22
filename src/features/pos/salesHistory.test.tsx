@@ -21,6 +21,9 @@ describe('POS sales history', () => {
     const orderId = sale.id;
 
     const toggle = await screen.findByRole('button', { name: `Show products sold in sale #${orderId}` });
+    // The collapsed row already shows how many items were sold.
+    const row = toggle.closest('tr')!;
+    expect(within(row).getByText('3')).toHaveAttribute('title', '2 products');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await user.click(toggle);
 
@@ -33,5 +36,21 @@ describe('POS sales history', () => {
 
     await user.click(screen.getByRole('button', { name: `Hide products sold in sale #${orderId}` }));
     await waitFor(() => expect(screen.queryByRole('table', { name: /products sold/i })).not.toBeInTheDocument());
+  });
+});
+
+describe('POS sales history against an API without per-row counts', () => {
+  it('shows a dash in the items column', async () => {
+    const { db } = renderApp('/pos/sales', {
+      authenticated: true,
+      adapterOverride: (cfg) => {
+        if (cfg.method !== 'get' || !cfg.url?.endsWith('/api/v2/vendors/orders/')) return undefined;
+        const rows = db.orders.filter((o) => o.source === 'pos').map(({ items: _items, ...o }) => o);
+        return Promise.resolve({ data: { count: rows.length, next: null, previous: null, results: rows }, status: 200, statusText: 'OK', headers: {}, config: cfg });
+      },
+    });
+    const product = db.products.find((p) => p.is_active && p.stock > 5)!;
+    db.posCheckout({ items: [{ product_id: product.id, quantity: 1 }], payment_method: 'cash' }, 'no-counts');
+    expect((await screen.findAllByLabelText('Not available')).length).toBeGreaterThan(0);
   });
 });

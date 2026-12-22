@@ -129,7 +129,9 @@ test('POS history: expanding a sale lists the products sold', async ({ page }, t
   const saleId = (await heading.textContent())!.match(/#(\d+)/)![1];
   // In-app navigation: a full reload would reset the in-browser mock API.
   await page.evaluate(`window.history.pushState({}, '', '/pos/sales'); window.dispatchEvent(new PopStateEvent('popstate'));`);
-  await page.getByRole('button', { name: `Show products sold in sale #${saleId}` }).click();
+  const toggle = page.getByRole('button', { name: `Show products sold in sale #${saleId}` });
+  await expect(page.getByRole('row').filter({ has: toggle }).getByTitle('1 product')).toHaveText('1');
+  await toggle.click();
   const items = page.getByRole('table', { name: `Products sold in sale #${saleId}` });
   await expect(items.getByText('Amul Taaza Milk 500ml')).toBeVisible();
   await expect(page).toHaveURL(/\/pos\/sales$/);

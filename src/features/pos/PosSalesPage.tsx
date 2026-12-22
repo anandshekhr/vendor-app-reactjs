@@ -97,6 +97,22 @@ function ServerSales() {
           { key: 'id', header: 'Receipt', cell: (o) => <span className="font-medium">#{o.id}</span> },
           { key: 'time', header: 'Date & time', cell: (o) => formatDateTime(o.created_at) },
           { key: 'customer', header: 'Customer', cell: (o) => o.customer_name || 'Walk-in', hideOnMobile: true },
+          {
+            key: 'items',
+            header: 'Items',
+            align: 'center',
+            // An API without the counts shows a dash; the products are still one tap away.
+            cell: (o) =>
+              typeof o.item_count === 'number' ? (
+                <span className="tabular" title={o.product_count != null ? `${o.product_count} product${o.product_count === 1 ? '' : 's'}` : undefined}>
+                  {o.item_count}
+                </span>
+              ) : (
+                <span className="text-ink-subtle" aria-label="Not available">
+                  —
+                </span>
+              ),
+          },
           { key: 'total', header: 'Total', align: 'right', cell: (o) => formatCurrency(o.total_amount) },
           {
             key: 'paid',

@@ -397,6 +397,9 @@ export interface VendorOrderFull {
   created_at: ISODateTime;
   updated_at: ISODateTime;
   items?: VendorOrderItem[];
+  /** Units sold / distinct lines; on list rows from an API that annotates them (absent or null otherwise). */
+  item_count?: number | null;
+  product_count?: number | null;
   /** Mock data only: the subscription info the vendor-dashboard endpoints return. */
   subscription?: OrderSubscriptionInfo | null;
 }

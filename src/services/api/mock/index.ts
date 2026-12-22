@@ -386,7 +386,16 @@ on('POST', '/vendor/dashboard/api/orders/:id/action/', ({ db, params, body }) =>
   const result = db.applyOrderAction(o, body.action, body.note, { delivery_by: body.delivery_by, cash_collected: body.cash_collected });
   return result ? [400, { action: result }] : [200, db.orderDetail(o)];
 });
-on('GET', '/api/v2/vendors/orders/', ({ db, query }) => [200, paginate(query.get('source') ? db.orders.filter((o) => o.source === query.get('source')) : db.orders, query)]);
+on('GET', '/api/v2/vendors/orders/', ({ db, query }) => {
+  const rows = query.get('source') ? db.orders.filter((o) => o.source === query.get('source')) : db.orders;
+  // Like the API: per-row counts are annotated, the items themselves are not listed.
+  const counted = rows.map(({ items, ...o }) => ({
+    ...o,
+    item_count: (items ?? []).reduce((n, i) => n + i.quantity, 0),
+    product_count: (items ?? []).length,
+  }));
+  return [200, paginate(counted, query)];
+});
 on('GET', '/api/v2/vendors/orders/:id/', ({ db, params }) => {
   const o = db.orders.find((x) => x.id === Number(params.id));
   return o ? [200, o] : [404, { detail: 'Not found.' }];
