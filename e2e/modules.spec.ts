@@ -6,7 +6,7 @@ test('hybrid vendor: products and services in one portal', async ({ page }) => {
   await openNav(page);
   const nav = page.getByRole('navigation', { name: 'Main navigation' }).last();
   for (const name of ['Point of Sale', 'Products', 'Bookings', 'Employees']) {
-    await expect(nav.getByRole('link', { name })).toBeVisible();
+    await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
   }
   expect(errors).toEqual([]);
 });
