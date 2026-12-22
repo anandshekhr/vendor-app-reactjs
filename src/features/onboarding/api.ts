@@ -8,13 +8,14 @@ export const onboardingApi = api.injectEndpoints({
       query: () => ({ url: '/api/vendor-onboarding/categories/', params: { page_size: 100 }, skipAuth: true }),
       transformResponse: (data: unknown) => (Array.isArray(data) ? data : ((data as { results?: OnboardingCategory[] })?.results ?? [])),
     }),
-    sendOnboardingOtp: build.mutation<void, string>({
+    sendOnboardingOtp: build.mutation<void, { phone: string; attribution_token?: string }>({
       // Older servers echo the OTP in this response (API_MAPPING S-1). The body is deliberately discarded so the code
       // is never stored in state or rendered.
-      query: (phone) => ({ url: '/api/vendor-onboarding/send-otp/', method: 'POST', data: { phone }, skipAuth: true }),
+      // attribution_token: the BDE referral, so the BDE funnel counts this sign-up as started.
+      query: (data) => ({ url: '/api/vendor-onboarding/send-otp/', method: 'POST', data, skipAuth: true }),
       transformResponse: () => undefined,
     }),
-    verifyOnboardingOtp: build.mutation<{ verified: boolean }, { phone: string; otp: string }>({
+    verifyOnboardingOtp: build.mutation<{ verified: boolean }, { phone: string; otp: string; attribution_token?: string }>({
       query: (data) => ({ url: '/api/vendor-onboarding/verify-otp/', method: 'POST', data, skipAuth: true }),
     }),
     submitApplication: build.mutation<VendorApplication, FormData>({
