@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CloudUpload, Receipt as ReceiptIcon } from 'lucide-react';
-import { Badge, Button, Card, CardHeader, Dialog, Field, Input, Tabs } from '@/components/ui';
+import { Badge, Button, Card, CardHeader, Dialog, Field, Input, Skeleton, Tabs } from '@/components/ui';
+import { ErrorState } from '@/components/feedback/ErrorState';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { DataTable } from '@/components/tables/DataTable';
 import { Pagination } from '@/components/tables/Pagination';
@@ -16,9 +17,63 @@ import { useAppSelector } from '@/hooks/store';
 import { db, type OfflineSale } from '@/services/offline/db';
 import { findCandidateMatches, markReconciled, requeueSale, updateConflictedItems, voidSale } from '@/services/offline/syncEngine';
 import { formatCurrency, formatDateTime } from '@/utils/format';
-import { useListVendorOrdersV2Query } from '@/features/orders/api';
+import { useGetOrderFullQuery, useGetOrderQuery, useListVendorOrdersV2Query } from '@/features/orders/api';
 import { runSync } from '@/features/offline-sync/useOfflineSync';
 import { lineLabel } from './lineItems';
+
+/**
+ * The products in one sale, loaded when its row is opened: the list endpoint has no items, so this uses the same
+ * request as the sale page (shop-scoped first, then the v2 detail on servers without items there). Cached, so opening
+ * the sale afterwards needs no new request.
+ */
+function SaleItems({ orderId }: { orderId: number }) {
+  const scoped = useGetOrderQuery(orderId);
+  const full = useGetOrderFullQuery(orderId, { skip: !scoped.data || scoped.data.items !== undefined });
+  if (scoped.error || full.error)
+    return <ErrorState error={scoped.error ?? full.error} onRetry={scoped.error ? scoped.refetch : full.refetch} />;
+  const items = scoped.data?.items ?? full.data?.items;
+  if (!items) return <Skeleton className="h-16 w-full" />;
+  if (items.length === 0) return <p className="py-2 text-sm text-ink-muted">No items recorded on this sale.</p>;
+  const units = items.reduce((n, i) => n + i.quantity, 0);
+  return (
+    <table className="w-full text-sm">
+      <caption className="sr-only">Products sold in sale #{orderId}</caption>
+      <thead>
+        <tr className="text-xs text-ink-subtle">
+          <th scope="col" className="py-1.5 text-left font-medium">
+            Product
+          </th>
+          <th scope="col" className="py-1.5 text-center font-medium">
+            Qty
+          </th>
+          <th scope="col" className="hidden py-1.5 text-right font-medium sm:table-cell">
+            Price
+          </th>
+          <th scope="col" className="py-1.5 text-right font-medium">
+            Amount
+          </th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-line">
+        {items.map((i) => (
+          <tr key={i.id}>
+            <td className="py-1.5 pr-2">{lineLabel(i.product_snapshot?.name ?? `Product #${i.product ?? '?'}`, i.product_snapshot?.addons)}</td>
+            <td className="py-1.5 text-center tabular">{i.quantity}</td>
+            <td className="hidden py-1.5 text-right tabular sm:table-cell">{formatCurrency(i.unit_price)}</td>
+            <td className="py-1.5 text-right tabular">{formatCurrency(i.line_total ?? Number(i.unit_price) * i.quantity)}</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr className="border-t border-line text-xs text-ink-muted">
+          <td colSpan={4} className="pt-1.5">
+            {items.length} product{items.length === 1 ? '' : 's'} · {units} unit{units === 1 ? '' : 's'}
+          </td>
+        </tr>
+      </tfoot>
+    </table>
+  );
+}
 
 function ServerSales() {
   const navigate = useNavigate();
@@ -35,11 +90,29 @@ function ServerSales() {
         onRetry={refetch}
         rowKey={(o) => o.id}
         onRowClick={(o) => navigate(`/pos/sales/${o.id}`)}
+        renderExpanded={(o) => <SaleItems orderId={o.id} />}
+        expandLabel={(o) => `products sold in sale #${o.id}`}
         empty={<EmptyState icon={<ReceiptIcon className="h-5 w-5" />} title="No POS sales yet" />}
         columns={[
           { key: 'id', header: 'Receipt', cell: (o) => <span className="font-medium">#{o.id}</span> },
           { key: 'time', header: 'Date & time', cell: (o) => formatDateTime(o.created_at) },
           { key: 'customer', header: 'Customer', cell: (o) => o.customer_name || 'Walk-in', hideOnMobile: true },
+          {
+            key: 'items',
+            header: 'Items',
+            align: 'center',
+            // An API without the counts shows a dash; the products are still one tap away.
+            cell: (o) =>
+              typeof o.item_count === 'number' ? (
+                <span className="tabular" title={o.product_count != null ? `${o.product_count} product${o.product_count === 1 ? '' : 's'}` : undefined}>
+                  {o.item_count}
+                </span>
+              ) : (
+                <span className="text-ink-subtle" aria-label="Not available">
+                  —
+                </span>
+              ),
+          },
           { key: 'total', header: 'Total', align: 'right', cell: (o) => formatCurrency(o.total_amount) },
           {
             key: 'paid',
@@ -267,6 +340,17 @@ function OfflineQueue() {
         rows={sales}
         loading={sales === undefined}
         rowKey={(s) => s.clientReference}
+        renderExpanded={(s) => (
+          <ul className="divide-y divide-line text-sm">
+            {s.items.map((i) => (
+              <li key={`${i.productId}-${lineLabel(i.name, i.addons)}`} className="flex justify-between gap-3 py-1.5">
+                <span>{lineLabel(i.name, i.addons)}</span>
+                <span className="tabular text-ink-muted">× {i.quantity}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        expandLabel={(s) => `products in offline sale P-${s.clientReference.slice(0, 8).toUpperCase()}`}
         empty={<EmptyState title="No offline sales on this device" />}
         columns={[
           { key: 'ref', header: 'Reference', cell: (s) => <span className="font-mono text-xs">P-{s.clientReference.slice(0, 8).toUpperCase()}</span> },
