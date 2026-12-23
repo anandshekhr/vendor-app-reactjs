@@ -7,7 +7,6 @@ import { DataTable } from '@/components/tables/DataTable';
 import { Pagination } from '@/components/tables/Pagination';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { StatusBadge } from '@/components/feedback/StatusBadge';
-import { BackendGap } from '@/components/feedback/BackendGap';
 import { config } from '@/constants/config';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
@@ -278,9 +277,9 @@ function OfflineQueue() {
         </p>
       )}
       {!config.posServerIdempotency && (
-        <BackendGap className="m-3" gap="G-9" title="Checkout is not idempotent on the server">
+        <p className="m-3 rounded-md bg-ink/[0.04] p-2 text-xs text-ink-muted" role="note">
           If a sync request gets no response, the sale is marked “Needs review” instead of being resent automatically, so it is never recorded twice.
-        </BackendGap>
+        </p>
       )}
       <DataTable
         rows={sales}

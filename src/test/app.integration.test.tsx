@@ -316,7 +316,7 @@ describe('shop QR code', () => {
     expect(screen.getByRole('link', { name: /^Print$/ }).getAttribute('href')).toMatch(/^\/profile\/qr\/print\?code=/);
   });
 
-  it('explains when the server lacks the QR endpoint', async () => {
+  it('explains when QR codes are not available', async () => {
     renderApp('/profile/qr', {
       authenticated: true,
       adapterOverride: (cfg) => {
@@ -327,7 +327,7 @@ describe('shop QR code', () => {
         return undefined;
       },
     });
-    expect(await screen.findByText('Your API server does not have the shop QR endpoint yet')).toBeInTheDocument();
+    expect(await screen.findByText(/Shop QR codes aren’t available right now/)).toBeInTheDocument();
   });
 });
 
