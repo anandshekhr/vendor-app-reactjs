@@ -12,10 +12,18 @@ export interface BankAccountCreate {
   is_primary?: boolean;
 }
 
-export interface RechargeOrder {
+/** What adding money costs (rupee strings): the wallet amount plus gateway charges and GST on them. */
+export interface RechargeQuote {
+  wallet_amount: string;
+  gateway_charges: string;
+  gst_on_gateway_charges: string;
+  total: string;
+}
+
+export interface RechargeOrder extends Partial<RechargeQuote> {
   order_id: string;
   currency: string;
-  /** In paise. */
+  /** In paise: what Razorpay charges (the total, charges included). */
   amount: number;
   razorpay_key: string;
 }
@@ -25,6 +33,10 @@ export const walletApi = api.injectEndpoints({
     getWallet: build.query<WalletResponse, void>({
       query: () => '/vendor/dashboard/api/wallet/',
       providesTags: ['Wallet'],
+    }),
+    /** The charges on adding `amount` (server-side rates; the portal shows amounts only). */
+    getRechargeQuote: build.query<RechargeQuote, string>({
+      query: (amount) => ({ url: '/api/v2/wallet/recharge/quote/', params: { amount } }),
     }),
     /** Add money: creates the Razorpay order (then Checkout, then verifyRecharge). */
     initiateRecharge: build.mutation<RechargeOrder, { amount: string }>({
@@ -91,5 +103,6 @@ export const {
   useGetWithdrawalQuery,
   useCreateWithdrawalMutation,
   useInitiateRechargeMutation,
+  useGetRechargeQuoteQuery,
   useVerifyRechargeMutation,
 } = walletApi;
