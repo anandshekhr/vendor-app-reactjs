@@ -192,6 +192,7 @@ test('self-registration: apply, pick 5 starter products, then check status', asy
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/login');
   await page.getByRole('link', { name: 'Register your business' }).click();
+  await page.getByRole('button', { name: 'Register your shop' }).first().click();
 
   await page.getByLabel('Mobile number').fill('9812345678');
   await page.getByRole('button', { name: 'Send OTP' }).click();
@@ -212,6 +213,10 @@ test('self-registration: apply, pick 5 starter products, then check status', asy
   await page.getByLabel('City').fill('Bengaluru');
   await page.getByLabel('State').fill('Karnataka');
   await page.getByLabel('PIN code').fill('560001');
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  // Opening hours default to Mon–Sat 9–9; photos are optional.
+  await expect(page.getByRole('heading', { name: /Opening hours/ })).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();
 
   await page.getByLabel('Account number').fill('12AB');

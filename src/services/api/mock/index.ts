@@ -623,6 +623,10 @@ on('POST', '/api/vendor-onboarding/applications/', ({ db, body }) => {
     rejected_at: null,
   };
   db.applications.push(app);
+  // What the form sent, for the e2e tests (files by name only).
+  (window as unknown as { __mockLastApplication?: Record<string, string> }).__mockLastApplication = Object.fromEntries(
+    [...fd.entries()].map(([k, v]) => [k, typeof v === 'string' ? v : `file:${v.name}`]),
+  );
   return [201, app];
 });
 // The mock catalogue isn't filed under the onboarding categories, so the category filter is ignored here.
