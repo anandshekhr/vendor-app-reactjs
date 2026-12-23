@@ -1,5 +1,5 @@
 import { api } from '@/services/api';
-import type { PosCheckoutRequest, PosProduct, PosTab, PosTabCreateRequest, PosTabDetail, PosTabSettleRequest, PosTabStatus, VendorOrderFull } from '@/types/api';
+import type { OrderDetail, PosCheckoutRequest, PosProduct, PosRefundRequest, PosTab, PosTabCreateRequest, PosTabDetail, PosTabSettleRequest, PosTabStatus, VendorOrderFull } from '@/types/api';
 
 // POS is served by api-services (/api/v2/vendors/pos/*). `target: 'vendor'` resolves to the same origin unless
 // VITE_VENDOR_API_BASE_URL points it at a separate deployment.
@@ -40,6 +40,24 @@ export const posApi = api.injectEndpoints({
       }),
       invalidatesTags: (_r, _e, { orderId }) => [{ type: 'PosSales', id: 'LIST' }, { type: 'Order', id: orderId }, 'Dashboard'],
     }),
+    /** Cancel a POS sale, or refund some of its items. Owner and managers only. */
+    posRefund: build.mutation<OrderDetail, { orderId: number; request: PosRefundRequest; idempotencyKey: string }>({
+      query: ({ orderId, request, idempotencyKey }) => ({
+        url: `/api/v2/vendors/pos/orders/${orderId}/refund/`,
+        method: 'POST',
+        data: request,
+        target: 'vendor',
+        headers: { 'Idempotency-Key': idempotencyKey },
+      }),
+      invalidatesTags: (_r, _e, { orderId }) => [
+        { type: 'PosSales', id: 'LIST' },
+        { type: 'Order', id: orderId },
+        'Dashboard',
+        'Stock',
+        'StockMovements',
+        { type: 'Products', id: 'LIST' },
+      ],
+    }),
     /** Tabs: a running bill per table or customer, settled (paid) once at the end. Open tabs by default. */
     posTabs: build.query<PosTab[], PosTabStatus | void>({
       query: (status) => ({ url: '/api/v2/vendors/pos/tabs/', params: { status: status || 'open' }, target: 'vendor' }),
@@ -66,6 +84,6 @@ export const posApi = api.injectEndpoints({
   }),
 });
 
-export const { usePosTabsQuery, usePosTabQuery, usePosOpenTabMutation, usePosSettleTabMutation, usePosCancelTabMutation } = posApi;
+export const { usePosTabsQuery, usePosTabQuery, usePosOpenTabMutation, usePosSettleTabMutation, usePosCancelTabMutation, usePosRefundMutation } = posApi;
 
 export const { useLazyPosLookupBarcodeQuery, usePosSearchQuery, usePosCheckoutMutation, usePosConfirmPaymentMutation } = posApi;

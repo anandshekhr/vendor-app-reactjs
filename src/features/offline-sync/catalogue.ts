@@ -52,6 +52,8 @@ export async function refreshCatalogue(database: PosDatabase = db): Promise<numb
           final_price: p.final_price ?? p.price,
           stock: p.stock,
           image: p.image,
+          tax_percentage: p.tax_percentage ?? null,
+          price_includes_gst: p.price_includes_gst,
         },
         now,
       ),

@@ -492,6 +492,7 @@ on('GET', '/api/v2/vendors/pos/lookup/', ({ db, query }) => {
   return [200, db.products.filter((p) => p.is_active && p.name.toLowerCase().includes(q)).slice(0, 20).map(db.posProduct)];
 });
 on('POST', '/api/v2/vendors/pos/checkout/', ({ db, body, headers }) => db.posCheckout(body, headers['idempotency-key']));
+on('POST', '/api/v2/vendors/pos/orders/:id/refund/', ({ db, params, body, headers }) => db.posRefund(Number(params.id), body, headers['idempotency-key']));
 on('POST', '/api/v2/vendors/pos/orders/:id/payment/', ({ db, params }) => db.confirmPosPayment(Number(params.id)));
 on('GET', '/api/v2/vendors/pos/tabs/', ({ db, query }) => db.listPosTabs(query.get('status') || 'open'));
 on('POST', '/api/v2/vendors/pos/tabs/', ({ db, body }) => db.openPosTab(body));
