@@ -461,6 +461,8 @@ export function createMockDb() {
     building_floor: null,
     building_has_lift: null,
     in_building_delivery_charge: null,
+    delivery_radius_km: null,
+    default_delivery_radius_km: 5,
     is_accepting_orders: !billingOverdue, // billing closed it for overdue dues
     is_service_provider: mockType !== 'product',
     business_type: mockType,
