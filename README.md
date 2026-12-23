@@ -174,12 +174,13 @@ https://api.thenearbyshop.com). The staging build has no public hostname.
 
 Create a **Multibranch Pipeline** (or Pipeline) job for this repository with script path
 `deploy/jenkins/Jenkinsfile.vendor-portal`, on the same Jenkins/Docker host as the api-services jobs. Like
-api-services, `develop` is the branch deployed to staging; production deploys refuse anything but `main`. The agent needs
+api-services, the branch decides the environment: **`main` deploys to production, `develop` to staging**, and any other
+branch is refused. There is no confirmation prompt; merging into `main` is the approval for production. The agent needs
 the Docker CLI with Compose v2 and access to the host's Docker daemon (like the other deploy jobs).
 
-**Build with Parameters**: `ENVIRONMENT` (staging/production; production only runs from `main` and asks for
-confirmation), `ACTION` (release/rollback), optional `DEPLOY_VERSION` and `RELEASE_NOTES`, `RUN_TESTS`,
-`RUN_SMOKE_TEST`. A release tests in Docker, builds and starts the container, waits for its healthcheck, checks
+**Build with Parameters**: `ACTION` (release/rollback), optional `DEPLOY_VERSION` and `RELEASE_NOTES`, `RUN_TESTS`
+(off by default), `RUN_SMOKE_TEST`. A release runs the tests in Docker if `RUN_TESTS` is ticked, then builds and starts
+the container, waits for its healthcheck, checks
 `/version.json` inside the container (version and API origin). Production runs also check that
 https://vendor.thenearbyshop.com serves the same build; if the edge points elsewhere, the build is marked **unstable**,
 not failed.
@@ -201,11 +202,11 @@ portals:
   (`{"version","api","commit","built"}`), and the bottom of the sidebar.
 - **Rollback:** the server keeps the five newest versions of each environment. Run the job with `ACTION=rollback` and
   `DEPLOY_VERSION=<version>` (leave it blank to have the build list what is available). It skips building and testing
-  and starts the earlier image in seconds; production still asks for confirmation.
+  and starts the earlier image in seconds. Run it from `main` to roll back production, from `develop` for staging.
 
 ### Cut-over from tnbs-vendor-service
 
-1. Run this job from `main` with `ENVIRONMENT=production`. The portal starts next to the old dashboard; nothing public
+1. Run this job from `main` (production). The portal starts next to the old dashboard; nothing public
    changes yet.
 2. Deploy api-services' edge change (the vendor.thenearbyshop.com upstream becomes `vendor-portal-prod:8080`) with its
    `Jenkinsfile.edge` job.
