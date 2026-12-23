@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { Checkbox, SkeletonRows } from '@/components/ui';
 import { EmptyState } from '@/components/feedback/EmptyState';
@@ -59,6 +59,17 @@ export function DataTable<T>({
   expandLabel,
 }: DataTableProps<T>) {
   const [expanded, setExpanded] = useState<Set<string | number>>(() => new Set());
+  // The visible width of the scroll box: an opened row's panel is held to it (and pinned left), so on a phone a table
+  // wider than the screen doesn't push the panel's own columns out of view.
+  const [boxWidth, setBoxWidth] = useState<number | null>(null);
+  const observer = useRef<ResizeObserver | null>(null);
+  const scrollBox = useCallback((el: HTMLDivElement | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    observer.current = new ResizeObserver(() => setBoxWidth(el.clientWidth));
+    observer.current.observe(el);
+  }, []);
   if (error) return <ErrorState error={error} onRetry={onRetry} />;
   if (loading && !rows) return <SkeletonRows cols={Math.min(columns.length, 5)} />;
   if (!rows || rows.length === 0) return <>{empty ?? <EmptyState title="Nothing here yet" />}</>;
@@ -87,7 +98,7 @@ export function DataTable<T>({
   return (
     // relative: absolutely positioned bits inside (e.g. sr-only labels) stay in this scroll box instead of widening the page
     // on phones -- which pushed bottom-sheet dialogs partly off screen.
-    <div className={cn('relative overflow-x-auto', loading && 'opacity-60')}>
+    <div ref={renderExpanded ? scrollBox : undefined} className={cn('relative overflow-x-auto', loading && 'opacity-60')}>
       <table className="min-w-full text-sm">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>
@@ -175,8 +186,10 @@ export function DataTable<T>({
                 </tr>
                 {open && renderExpanded && (
                   <tr id={panelId} className="bg-ink/[0.02]">
-                    <td colSpan={colCount} className="px-3 pb-3 pt-1">
-                      {renderExpanded(row)}
+                    <td colSpan={colCount} className="pb-3 pt-1">
+                      <div className="sticky left-0 px-3" style={boxWidth ? { width: boxWidth } : undefined}>
+                        {renderExpanded(row)}
+                      </div>
                     </td>
                   </tr>
                 )}
