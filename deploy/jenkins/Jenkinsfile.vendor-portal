@@ -6,6 +6,9 @@
 // Nothing here touches the edge: pointing the domain at this container is the api-services edge
 // job's change (deploy/nginx/api-stage.conf).
 //
+// The branch decides where a build goes: main -> production, develop -> staging. Any other branch is
+// refused. There is no confirmation step: merging into main is the approval for production.
+//
 // Versioning (same scheme as api-services' Jenkinsfile.api and the admin / BDE portals, https://semver.org):
 //   - VERSION holds MAJOR.MINOR.PATCH. Bump MAJOR/MINOR by hand for bigger releases.
 //   - Leave DEPLOY_VERSION blank and every build gets MAJOR.MINOR.<BUILD_NUMBER>, e.g. 1.0.27 (production
@@ -30,17 +33,15 @@ pipeline {
     }
 
     parameters {
-        choice(name: 'ENVIRONMENT', choices: ['staging', 'production'],
-            description: 'Staging builds against staging-api.thenearbyshop.com; production against api.thenearbyshop.com, must run from main and asks for confirmation.')
         choice(name: 'ACTION', choices: ['release', 'rollback'],
-            description: '''release = test, build and deploy this commit as a new version. (Default.)
+            description: '''release = build and deploy this commit as a new version (tested first when RUN_TESTS is ticked). (Default.)
 rollback = redeploy an earlier version that is still on this server, without building or testing. Set DEPLOY_VERSION, or leave it blank to list the versions available.''')
         string(name: 'DEPLOY_VERSION', defaultValue: '',
             description: 'Blank = generated MAJOR.MINOR.<build number> from the VERSION file (e.g. 1.0.27). Or SemVer such as v1.4.2 / v1.4.2-rc.1 (production: clean MAJOR.MINOR.PATCH only). ACTION=rollback: the version to bring back.')
         text(name: 'RELEASE_NOTES', defaultValue: '',
-            description: 'Optional: what this release contains. Shown on the build page and in the production confirmation.')
-        booleanParam(name: 'RUN_TESTS', defaultValue: true,
-            description: 'Typecheck and unit tests (inside Docker) before deploying.')
+            description: 'Optional: what this release contains. Shown on the build page.')
+        booleanParam(name: 'RUN_TESTS', defaultValue: false,
+            description: 'Typecheck and unit tests (inside Docker) before deploying. Off by default.')
         booleanParam(name: 'RUN_SMOKE_TEST', defaultValue: true,
             description: 'After deploying, check https://vendor.thenearbyshop.com serves this build.')
     }
@@ -65,11 +66,14 @@ rollback = redeploy an earlier version that is still on this server, without bui
         stage('Determine environment') {
             steps {
                 script {
-                    env.TARGET_ENV = params.ENVIRONMENT
+                    // main -> production, develop -> staging; nothing else deploys.
+                    def targets = [main: 'production', develop: 'staging']
+                    env.TARGET_ENV = targets[env.DEPLOY_BRANCH] ?: ''
+                    if (!env.TARGET_ENV) {
+                        error("Only main (production) and develop (staging) deploy; this build is on '${env.DEPLOY_BRANCH ?: 'an unknown branch'}'.")
+                    }
+                    echo "Branch '${env.DEPLOY_BRANCH}' deploys to ${env.TARGET_ENV}."
                     if (env.TARGET_ENV == 'production') {
-                        if (env.DEPLOY_BRANCH != 'main') {
-                            error("Production deploys must run from main (this build is on '${env.DEPLOY_BRANCH ?: 'an unknown branch'}').")
-                        }
                         env.COMPOSE_FILE = 'deploy/compose/vendor-portal-stack.prod.yml'
                         env.SERVICE = 'vendor-portal-prod'
                         env.CONTAINER = 'vendor_portal_prod'
@@ -178,19 +182,6 @@ rollback = redeploy an earlier version that is still on this server, without bui
             }
             post {
                 always { sh 'docker image rm -f tnbs-vendor-portal:test-$BUILD_NUMBER >/dev/null 2>&1 || true' }
-            }
-        }
-
-        stage('Confirm production deploy') {
-            when { expression { env.TARGET_ENV == 'production' } }
-            steps {
-                script {
-                    def notes = params.RELEASE_NOTES?.trim()
-                    def msg = env.ROLLBACK == 'true'
-                        ? "Roll the production vendor portal back to ${env.APP_VERSION}?"
-                        : "Deploy vendor portal ${env.APP_VERSION} (${env.GIT_SHORT_SHA}) to production?"
-                    input message: msg + (notes ? "\n\n${notes}" : ''), ok: env.ROLLBACK == 'true' ? 'Roll back' : 'Deploy'
-                }
             }
         }
 

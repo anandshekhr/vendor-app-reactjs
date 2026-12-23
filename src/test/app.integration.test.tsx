@@ -65,7 +65,15 @@ describe('wallet', () => {
     await user.type(within(dialog).getByLabelText(/^Amount \(₹\)/), '5');
     expect(within(dialog).getByText(/Add between ₹10/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: '₹500.00' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Pay ₹500.00' }));
+    // Charges are shown as amounts only (2% gateway charges + 18% GST on them), never as percentages.
+    const summary = await within(dialog).findByLabelText('Payment summary');
+    expect(within(summary).getByText('Added to wallet').nextSibling).toHaveTextContent('₹500.00');
+    expect(within(summary).getByText('Payment gateway charges').nextSibling).toHaveTextContent('₹10.00');
+    expect(within(summary).getByText('GST on gateway charges').nextSibling).toHaveTextContent('₹1.80');
+    expect(within(summary).getByText('You pay').nextSibling).toHaveTextContent('₹511.80');
+    expect(within(dialog).queryByText(/%/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Pay ₹511.80' }));
+    // The wallet gets the amount chosen; the charges go to the gateway.
     expect(await screen.findByText('₹500.00 added to your wallet')).toBeInTheDocument();
     expect(await screen.findByText('₹10,600.50')).toBeInTheDocument();
   });

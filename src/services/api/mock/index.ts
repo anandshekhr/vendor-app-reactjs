@@ -544,15 +544,28 @@ on('POST', '/api/v2/shops/providers/:id/availability/', ({ db, params, body }) =
 on('GET', '/vendor/dashboard/api/wallet/', ({ db }) => [200, { wallet: { id: 1, balance: db.balance.toFixed(2) }, pending_payout: db.pendingWithdrawals().toFixed(2), transactions: db.transactions }]);
 // Like the server: ₹350 always stays in the wallet and can't be withdrawn.
 on('GET', '/api/v2/vendors/wallet/balance/', ({ db }) => [200, { balance: db.balance.toFixed(2), available_balance: db.withdrawable().toFixed(2), pending_withdrawals: db.pendingWithdrawals().toFixed(2), minimum_balance: '350.00' }]);
-// Mirrors wallet/recharge.py (start_recharge / complete_recharge). The mock has no Razorpay: its key tells the portal to skip the checkout.
+// Mirrors wallet/recharge.py (recharge_quote / start_recharge / complete_recharge): 2% gateway charges + 18% GST on
+// them, on top of the wallet amount. The mock has no Razorpay: its key tells the portal to skip the checkout.
 const mockRecharges = new Map<string, { amount: number; done: boolean }>();
-on('POST', '/api/v2/wallet/recharge/initiate/', ({ body }) => {
-  const raw = String((body as { amount?: unknown } | null)?.amount ?? '');
+const paise = (rupees: number) => Math.round(rupees * 100);
+function rechargeQuote(raw: string) {
   const amount = Number(raw);
-  if (!/^\d+(\.\d{1,2})?$/.test(raw) || amount < 10 || amount > 100000) return [400, { error: 'Add between ₹10 and ₹1,00,000 at a time.' }];
+  if (!/^\d+(\.\d{1,2})?$/.test(raw) || amount < 10 || amount > 100000) return null;
+  const fee = Math.round(paise(amount) * 0.02) / 100;
+  const gst = Math.round(paise(fee) * 0.18) / 100;
+  const total = (paise(amount) + paise(fee) + paise(gst)) / 100;
+  return { wallet_amount: amount.toFixed(2), gateway_charges: fee.toFixed(2), gst_on_gateway_charges: gst.toFixed(2), total: total.toFixed(2) };
+}
+on('GET', '/api/v2/wallet/recharge/quote/', ({ query }) => {
+  const quote = rechargeQuote(query.get('amount') ?? '');
+  return quote ? [200, quote] : [400, { error: 'Add between ₹10 and ₹1,00,000 at a time.' }];
+});
+on('POST', '/api/v2/wallet/recharge/initiate/', ({ body }) => {
+  const quote = rechargeQuote(String((body as { amount?: unknown } | null)?.amount ?? ''));
+  if (!quote) return [400, { error: 'Add between ₹10 and ₹1,00,000 at a time.' }];
   const order_id = `order_mock_${Date.now()}`;
-  mockRecharges.set(order_id, { amount, done: false });
-  return [200, { order_id, currency: 'INR', amount: Math.round(amount * 100), razorpay_key: MOCK_RAZORPAY_KEY }];
+  mockRecharges.set(order_id, { amount: Number(quote.wallet_amount), done: false });
+  return [200, { order_id, currency: 'INR', amount: paise(Number(quote.total)), razorpay_key: MOCK_RAZORPAY_KEY, ...quote }];
 });
 on('POST', '/api/v2/wallet/recharge/verify/', ({ db, body }) => {
   const b = (body ?? {}) as { razorpay_order_id?: string; razorpay_payment_id?: string };
