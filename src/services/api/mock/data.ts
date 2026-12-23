@@ -1,6 +1,7 @@
 /* Development-only fixture data for the mock API. Shapes follow the Django serializers. */
 import { allowedBookingActions } from '@/features/bookings/transitions';
 import type {
+  PosRefund,
   ApplicantApplication,
   BillingCharge,
   BillingState,
@@ -294,6 +295,15 @@ export function createMockDb() {
     return m;
   };
   const posKeys = new Map<string, number>();
+  const posRefunds: Record<number, { key?: string; refund: PosRefund }[]> = {};
+  // Same switch as mock/index.ts: localStorage tnbs.mock.role = manager | staff.
+  const mockRole = () => {
+    try {
+      return localStorage.getItem('tnbs.mock.role') ?? 'owner';
+    } catch {
+      return 'owner';
+    }
+  };
   // POS tabs: a running bill per table or customer (mirrors api-services /api/v2/vendors/pos/tabs/).
   type MockTab = { id: number; kind: 'table' | 'customer'; label: string; customer_name: string; customer_phone: string; note: string; status: 'open' | 'settled' | 'cancelled'; created_at: string; updated_at: string; settled_at: string | null; payment_method: string; payment_reference: string; discount_amount: string };
   const posTabs: MockTab[] = [];
@@ -781,6 +791,9 @@ export function createMockDb() {
       delivered_at: o.delivered_at,
       items: o.items,
       payments: o.source === 'pos' ? [{ provider: 'cash', amount: o.total_amount, status: 'paid', created_at: o.created_at }] : [],
+      refunded_amount: o.refunded_amount ?? '0.00',
+      refunds: (posRefunds[o.id] ?? []).map((r) => r.refund),
+      can_refund: o.source === 'pos' && o.status !== 'cancelled' && mockRole() !== 'staff' && !(o.pos_tab && posTabs.find((t) => t.id === o.pos_tab)?.status === 'open'),
       invoice_url: null,
       platform_order_id: o.order,
       delivery: db.delivery(o),
@@ -876,7 +889,7 @@ export function createMockDb() {
       created_at: p.created_at,
     }),
     v2Product: (p: Product) => ({ ...p, final_price: finalPrice(p).toFixed(2), unit_name: 'Piece' }),
-    posProduct: (p: Product) => ({ id: p.id, name: p.name, sku: p.sku, barcode: p.barcode, category_name: p.category_name, price: p.price, mrp: p.mrp, final_price: finalPrice(p).toFixed(2), stock: p.stock, image: p.image }),
+    posProduct: (p: Product) => ({ id: p.id, name: p.name, sku: p.sku, barcode: p.barcode, category_name: p.category_name, price: p.price, mrp: p.mrp, final_price: finalPrice(p).toFixed(2), stock: p.stock, image: p.image, tax_percentage: p.tax_percentage ?? null, price_includes_gst: p.price_includes_gst ?? true }),
     stockItem: (p: Product) => ({
       id: p.id,
       name: p.name,
@@ -993,12 +1006,18 @@ export function createMockDb() {
         const p = products.find((x) => x.id === id)!;
         const unit = finalPrice(p) + addons.reduce((s, a) => s + Number(a.amount), 0);
         const snapshot = addons.length ? { id, name: p.name, sku: p.sku, base_price: finalPrice(p).toFixed(2), addons } : { id, name: p.name, sku: p.sku };
-        return { id: Date.now() + i, order: 0, product: id, product_snapshot: snapshot, quantity: q, unit_price: unit.toFixed(2), line_total: (unit * q).toFixed(2) };
+        // GST on top for products priced without it, like the server (per line, before the bill discount).
+        const rate = p.price_includes_gst === false ? Number(p.tax_percentage ?? 0) : 0;
+        const tax = Math.round(unit * q * rate) / 100;
+        const snap = tax ? { ...snapshot, tax_percentage: Number(rate).toFixed(2), price_includes_gst: false, tax_amount: tax.toFixed(2) } : snapshot;
+        return { id: Date.now() + i, order: 0, product: id, product_snapshot: snap, quantity: q, unit_price: unit.toFixed(2), line_total: (unit * q).toFixed(2), refunded_quantity: 0, tax };
       });
+      const taxTotal = items.reduce((s, i) => s + i.tax, 0);
+      items.forEach((i) => delete (i as { tax?: number }).tax);
       const itemTotal = items.reduce((s, i) => s + Number(i.line_total), 0);
       const discount = Number(body.discount_amount ?? 0);
       if (discount > itemTotal) return [400, { discount_amount: ['Discount cannot be more than the bill.'] }];
-      const total = (itemTotal - discount).toFixed(2);
+      const total = (itemTotal - discount + taxTotal).toFixed(2);
       const soldAt = body.sold_at ?? new Date().toISOString();
       const order: VendorOrderFull = {
         id: orderId,
@@ -1011,7 +1030,7 @@ export function createMockDb() {
         customer_address: null,
         item_total: itemTotal.toFixed(2),
         discount_amount: discount.toFixed(2),
-        tax_amount: '0.00',
+        tax_amount: taxTotal.toFixed(2),
         total_amount: total,
         status: 'delivered',
         status_display: 'Delivered',
@@ -1096,6 +1115,63 @@ export function createMockDb() {
       if (orders.some((o) => o.pos_tab === id)) return [400, { detail: 'Items were added to this tab. Settle it to close it.' }];
       t.status = 'cancelled';
       return [200, tabDetail(t)];
+    },
+    /** Cancel a POS sale or refund some items (api-services api/v2/pos_refunds.py). */
+    posRefund(id: number, body: any, key?: string): [number, unknown] {
+      const o = orders.find((x) => x.id === id);
+      if (!o) return [404, { detail: 'Not found.' }];
+      const done = (status: number): [number, unknown] => [status, db.orderDetail(o)];
+      const refunds = (posRefunds[id] ??= []);
+      if (key && refunds.some((r) => r.key === key)) return done(200);
+      if (mockRole() === 'staff') return [403, { detail: 'Only the owner or a manager can cancel or refund a sale.' }];
+      if (o.source !== 'pos') return [409, { detail: 'Only in-store (POS) sales are refunded here.' }];
+      if (o.status === 'cancelled') return [409, { detail: 'This sale has already been cancelled.' }];
+      if (o.pos_tab && posTabs.find((t) => t.id === o.pos_tab)?.status === 'open') return [409, { detail: 'This round is on an open tab. Settle the tab first.' }];
+      const reason = String(body?.reason ?? '').trim();
+      if (reason.length < 3) return [400, { reason: ['Say why (at least 3 characters).'] }];
+      const items = o.items ?? [];
+      const left = (i: (typeof items)[number]) => i.quantity - (i.refunded_quantity ?? 0);
+      let wanted: Map<number, number>;
+      if (body.items?.length) {
+        if (!o.is_paid) return [400, { items: ['This sale was not paid yet: cancel the whole sale instead.'] }];
+        wanted = new Map();
+        for (const l of body.items) wanted.set(l.item_id, (wanted.get(l.item_id) ?? 0) + l.quantity);
+        for (const [itemId, q] of wanted) {
+          const it = items.find((i) => i.id === itemId);
+          if (!it) return [400, { items: [`Item ${itemId} is not on this sale.`] }];
+          if (q > left(it)) return [400, { items: [`Only ${left(it)} of "${it.product_snapshot?.name}" can still be refunded.`] }];
+        }
+      } else {
+        wanted = new Map(items.filter((i) => left(i) > 0).map((i) => [i.id, left(i)]));
+      }
+      const everything = items.every((i) => (wanted.get(i.id) ?? 0) === left(i));
+      const unit = (i: (typeof items)[number]) =>
+        Number(i.unit_price) + Number(i.product_snapshot?.tax_amount ?? 0) / i.quantity - (Number(o.discount_amount ?? 0) * Number(i.unit_price)) / Number(o.item_total || 1);
+      const lines = [...wanted].map(([itemId, q]) => {
+        const it = items.find((i) => i.id === itemId)!;
+        return { item_id: itemId, name: String(it.product_snapshot?.name ?? 'Item'), quantity: q, amount: o.is_paid ? (Math.round(unit(it) * q * 100) / 100).toFixed(2) : '0.00', it };
+      });
+      const total = Number(o.total_amount);
+      const amount = !o.is_paid ? 0 : everything ? total : Math.min(total, Math.round(lines.reduce((s, l) => s + unit(l.it) * l.quantity, 0) * 100) / 100);
+      for (const l of lines) {
+        l.it.refunded_quantity = (l.it.refunded_quantity ?? 0) + l.quantity;
+        const p = l.it.product ? products.find((x) => x.id === l.it.product) : undefined;
+        if (p && body.restock !== false) {
+          recordMovement(p, 'returned', 'add', l.quantity, p.stock, p.stock + l.quantity, { reference: `POS refund, sale #${o.id}`, vendor_order_id: o.id });
+          p.stock += l.quantity;
+        }
+      }
+      o.total_amount = (total - amount).toFixed(2);
+      o.refunded_amount = (Number(o.refunded_amount ?? 0) + amount).toFixed(2);
+      if (everything) {
+        o.status = 'cancelled';
+        o.cancelled_at = new Date().toISOString();
+      }
+      refunds.push({
+        key,
+        refund: { id: Date.now(), amount: amount.toFixed(2), items: lines.map(({ it: _it, ...l }) => l), reason, method: amount ? body.refund_method ?? 'cash' : '', restocked: body.restock !== false, cancelled_sale: everything, created_at: new Date().toISOString() },
+      });
+      return done(201);
     },
     confirmPosPayment(id: number): [number, unknown] {
       const o = orders.find((x) => x.id === id && x.source === 'pos');

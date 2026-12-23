@@ -32,7 +32,7 @@ lookup for self-registration) need the
 | Products | CRUD with server-generated SKU, barcode registration, bulk activate/deactivate/delete, **add from master catalogue** with your own selling price and opening stock (`/products/catalog`) | Variants, tax, batch/expiry (G-7) |
 | Inventory | Stock summary, stock levels, typed adjustments showing the server's before/after values, low-stock reorder list, a local adjustment log | Server stock ledger and row locking (G-8) |
 | Scanner | Camera (ZXing) with continuous scanning, USB/Bluetooth wedge scanners, manual entry, unknown barcode → create product | — |
-| POS | Product grid, scan-to-add, quantity controls, walk-in or named customer, cash/UPI/card, printable receipt, sales history | Discounts and tax rules, refunds (G-9) |
+| POS | Product grid, scan-to-add, quantity controls, walk-in or named customer, cash/UPI/card, ₹/% discount, GST added on top, printable receipt, sales history, cancel/refund a sale | — |
 | Offline POS | IndexedDB catalogue, offline cash sales, provisional receipts, idempotency keys, safe sync, conflict and unknown-outcome reconciliation | Server-side idempotency (G-9) |
 | Services | Shop services from the catalogue, bookings with lifecycle actions, rescheduling, balance collection, staff list, weekly availability, server-computed slots | Accept/reject, assigning staff, staff CRUD (G-10) |
 | Customers | Directory built from your own orders | Customer API (G-12) |
