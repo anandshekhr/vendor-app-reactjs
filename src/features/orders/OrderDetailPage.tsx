@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ExternalLink, MapPin, MessageSquare, Printer, Truck } from 'lucide-react';
 import { Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Field, Skeleton, Textarea } from '@/components/ui';
@@ -6,7 +6,6 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { StatusBadge } from '@/components/feedback/StatusBadge';
 import { CustomerContact } from '@/components/feedback/CustomerContact';
 import { ErrorState } from '@/components/feedback/ErrorState';
-import { BackendGap } from '@/components/feedback/BackendGap';
 import { useToast } from '@/hooks/useToast';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { formatCurrency, formatDateTime, titleCase } from '@/utils/format';
@@ -24,12 +23,22 @@ import { autoPrintAcceptedOrder } from '@/services/autoprint/autoPrint';
 import { orderSlip } from '@/services/autoprint/document';
 import { runPrintJob } from '@/services/autoprint/printer';
 
+const RIDER_POLL_MS = 30_000;
+
 export function OrderDetailPage() {
   const { id } = useParams();
   const orderId = Number(id);
   const toast = useToast();
   const { can } = useCapabilities();
-  const { data: order, isLoading, error, refetch } = useGetOrderQuery(orderId, { skip: !orderId });
+  // While a rider is on the way, refresh every 30 s so their position and ETA stay current.
+  const [riderMoving, setRiderMoving] = useState(false);
+  const { data: order, isLoading, error, refetch } = useGetOrderQuery(orderId, {
+    skip: !orderId,
+    pollingInterval: riderMoving ? RIDER_POLL_MS : 0,
+    skipPollingIfUnfocused: true,
+  });
+  const moving = order?.delivery?.state === 'assigned' || order?.delivery?.state === 'picked_up';
+  useEffect(() => setRiderMoving(moving), [moving]);
   // Servers without the vendor-portal update return no items on the scoped detail; only then fall back to the
   // unscoped v2 detail, and only after the scoped call confirmed the order belongs to this shop.
   const full = useGetOrderFullQuery(orderId, { skip: !order || order.items !== undefined });
@@ -227,11 +236,8 @@ export function OrderDetailPage() {
               {choice && <DeliveryChoicePanel orderId={order.id} choice={choice} />}
               {v.source !== 'pos' &&
                 !byShop &&
-                (order.delivery ? (
-                  order.delivery.state !== 'not_requested' && <DeliveryStatusCard vendorOrderId={order.id} delivery={order.delivery} />
-                ) : (
-                  <BackendGap gap="G-6" title="Rider details are available after the api-services vendor-portal update is deployed" />
-                ))}
+                order.delivery &&
+                order.delivery.state !== 'not_requested' && <DeliveryStatusCard vendorOrderId={order.id} delivery={order.delivery} showMap />}
             </CardBody>
           </Card>
 

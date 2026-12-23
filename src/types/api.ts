@@ -267,6 +267,22 @@ export interface DeliverySummary {
   can_retry: boolean;
   can_stop: boolean;
   updated_at?: ISODateTime;
+  /** Rider's last position while heading to the shop or the customer (null otherwise). Missing on older servers. */
+  location?: RiderLocation | null;
+  /** Road ETA to where the rider is heading; order detail only, null when unknown. */
+  eta?: { minutes: number; distance_km: Decimal; arrives_at: ISODateTime; heading_to: 'shop' | 'customer' } | null;
+}
+
+export interface RiderLocation {
+  heading_to: 'shop' | 'customer';
+  destination: { lat: number; lng: number } | null;
+  available: boolean;
+  /** live ≤ ~30 s, recent ≤ ~2 min, stale older; expired: too old, coordinates withheld. */
+  freshness: 'live' | 'recent' | 'stale' | 'expired' | 'unavailable';
+  updated_at: ISODateTime | null;
+  age_seconds: number | null;
+  lat?: number;
+  lng?: number;
 }
 
 /** Set on orders made from a customer's product subscription (made at 10 PM, paid from the wallet). */
@@ -769,7 +785,9 @@ export interface CatalogService {
 export interface ShopServiceListItem {
   id: number;
   service: string;
+  /** The shop's own name when it set one. */
   service_name: string;
+  catalogue_name?: string;
   base_price: Decimal;
   is_available: boolean;
   cover_image: string | null;
@@ -785,6 +803,13 @@ export interface ShopServiceDetail {
   is_available: boolean;
   cover_image: string | null;
   created_at: ISODateTime;
+  /** The shop's own name and description; blank shows the catalogue's. Missing on older servers. */
+  custom_name?: string;
+  custom_description?: string;
+  catalogue_name?: string;
+  catalogue_description?: string;
+  /** Gallery photos besides the cover (at most 8). */
+  images?: { id: number; url: string }[];
 }
 
 export type BookingStatus = 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
@@ -1432,6 +1457,19 @@ export interface ServerNotification {
   link: string;
   is_read: boolean;
   created_at: ISODateTime;
+}
+
+/** GET/PATCH /vendor/dashboard/api/notifications/settings/ (each person's own). */
+export interface NotificationSettings {
+  language: string;
+  languages: { code: string; label: string }[];
+  /** The types this person receives; `push` false keeps them in the notification centre only. */
+  types: { type: ServerNotificationType; label: string; hint: string; push: boolean }[];
+}
+
+export interface NotificationSettingsUpdate {
+  language?: string;
+  push?: Partial<Record<ServerNotificationType, boolean>>;
 }
 
 export interface ServerNotificationList {

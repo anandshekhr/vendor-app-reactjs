@@ -4,7 +4,6 @@ import { Check, CheckCircle2, Package, Plus, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, CardBody, Checkbox, Field, Input, Spinner } from '@/components/ui';
 import { Logo } from '@/components/layout/Logo';
 import { ErrorState } from '@/components/feedback/ErrorState';
-import { BackendGap } from '@/components/feedback/BackendGap';
 import { StatusBadge } from '@/components/feedback/StatusBadge';
 import { isApiError } from '@/services/api/errors';
 import { isValidIndianMobile, normalizeIndianMobile, toIndianE164 } from '@/utils/phone';
@@ -201,9 +200,7 @@ export function OnboardingPage() {
               </p>
             )}
             {needsProducts && starterCount === 0 && (
-              <BackendGap gap="update" title="Starter products could not be chosen on this server">
-                The server needs the self-registration update. The team will help you add products after approval.
-              </BackendGap>
+              <p className="text-sm text-ink-muted">Your starter products weren’t saved. The team will help you add products after approval.</p>
             )}
             <p className="text-sm font-medium">You will start selling once the team approves your application.</p>
             <p className="text-xs text-ink-subtle">We will contact you on +91 {normalizeIndianMobile(draft.phone)}. You can check progress any time with your mobile number.</p>

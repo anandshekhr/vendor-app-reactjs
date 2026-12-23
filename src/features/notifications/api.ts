@@ -1,5 +1,5 @@
 import { api } from '@/services/api';
-import type { ServerNotificationList, ServerNotification } from '@/types/api';
+import type { NotificationSettings, NotificationSettingsUpdate, ServerNotificationList, ServerNotification } from '@/types/api';
 
 /** The server's notification centre (GET /vendor/dashboard/api/notifications/). */
 export const notificationsApi = api.injectEndpoints({
@@ -16,7 +16,29 @@ export const notificationsApi = api.injectEndpoints({
       query: () => ({ url: '/vendor/dashboard/api/notifications/read-all/', method: 'POST' }),
       invalidatesTags: ['Notifications'],
     }),
+    notificationSettings: build.query<NotificationSettings, void>({
+      query: () => '/vendor/dashboard/api/notifications/settings/',
+      providesTags: ['NotificationSettings'],
+    }),
+    updateNotificationSettings: build.mutation<NotificationSettings, NotificationSettingsUpdate>({
+      query: (data) => ({ url: '/vendor/dashboard/api/notifications/settings/', method: 'PATCH', data }),
+      // The server answers with the saved settings.
+      async onQueryStarted(_change, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(notificationsApi.util.upsertQueryData('notificationSettings', undefined, data));
+        } catch {
+          // the caller shows the error; the settings on screen stay as they were
+        }
+      },
+    }),
   }),
 });
 
-export const { useListServerNotificationsQuery, useMarkNotificationReadMutation, useMarkAllNotificationsReadMutation } = notificationsApi;
+export const {
+  useListServerNotificationsQuery,
+  useMarkNotificationReadMutation,
+  useMarkAllNotificationsReadMutation,
+  useNotificationSettingsQuery,
+  useUpdateNotificationSettingsMutation,
+} = notificationsApi;

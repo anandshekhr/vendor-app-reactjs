@@ -830,6 +830,10 @@ export function createMockDb() {
       if (!o.order || !fulfilment) return { state: 'not_requested', platform_status: null, rider: null, can_retry: false, can_stop: false };
       const state = db.deliveryOverrides[o.id] ?? (o.status === 'delivered' ? 'delivered' : o.status === 'out-for-delivery' ? 'picked_up' : 'not_found');
       const rider = ['assigned', 'picked_up', 'delivered'].includes(state) ? { name: 'Ravi Kumar', phone: '9900000001', vehicle_type: 'bike' } : null;
+      // While on the way, the rider's last position (a few hundred metres off) and a road ETA, like the server.
+      const headingTo = state === 'assigned' ? 'shop' : state === 'picked_up' ? 'customer' : null;
+      const destination = headingTo === 'shop' ? { lat: 12.9716, lng: 77.5946 } : { lat: 12.9352, lng: 77.6245 };
+      const seen = new Date(Date.now() - 20_000).toISOString();
       return {
         state,
         platform_status: state.toUpperCase(),
@@ -837,6 +841,10 @@ export function createMockDb() {
         can_retry: ['not_found', 'stopped', 'cancelled', 'error'].includes(state) && o.status === 'ready-for-pickup',
         can_stop: ['searching', 'not_found', 'rider_found'].includes(state),
         updated_at: new Date(now - 120_000).toISOString(),
+        location: headingTo
+          ? { heading_to: headingTo, destination, available: true, freshness: 'live', updated_at: seen, age_seconds: 20, lat: destination.lat + 0.012, lng: destination.lng - 0.008 }
+          : null,
+        eta: headingTo ? { minutes: 7, distance_km: '1.9', arrives_at: new Date(Date.now() + 7 * 60_000).toISOString(), heading_to: headingTo } : null,
       };
     },
     applyOrderAction(o: VendorOrderFull, action: string, note: string, extra: { delivery_by?: string; cash_collected?: boolean } = {}): string | null {

@@ -14,6 +14,7 @@ export const TAGS = [
   'Billing',
   'Reports',
   'Notifications',
+  'NotificationSettings',
   'Customers',
   'Subscriptions',
   'ShopCategories',

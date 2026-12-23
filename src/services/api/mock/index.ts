@@ -152,6 +152,44 @@ on('GET', '/vendor/dashboard/api/notifications/', ({ db, query }) => {
   unread.forEach((n) => (byType[n.type] = (byType[n.type] ?? 0) + 1));
   return [200, { ...paginate(rows, query, 20), unread_count: unread.length, unread_by_type: byType }];
 });
+// Per-person notification settings (vendor_dashboard/api/notifications.py NotificationSettingsView).
+const NOTIFICATION_TYPES: [string, string, string][] = [
+  ['new_order', 'New order', 'Orders placed by customers'],
+  ['new_booking', 'New booking', 'Service bookings'],
+  ['billing', 'Subscription & billing', 'Subscription charges, unpaid dues, shop paused or reopened'],
+  ['withdrawal', 'Withdrawal', 'Withdrawals paid or rejected'],
+  ['stock', 'Stock', 'Stock alerts'],
+  ['account', 'Account', 'Account, team and digital product updates'],
+];
+const ROLE_NOTIFY: Record<string, string[]> = { manager: ['new_order', 'new_booking', 'stock'], staff: ['new_order', 'new_booking'] };
+type NotificationPrefs = { language: string; muted: Set<string> };
+const prefsOf = new WeakMap<object, NotificationPrefs>();
+const notificationPrefs = (db: object) => {
+  if (!prefsOf.has(db)) prefsOf.set(db, { language: 'en', muted: new Set() });
+  return prefsOf.get(db)!;
+};
+const notificationSettingsPayload = (db: object) => {
+  const notificationSettings = notificationPrefs(db);
+  const allowed = ROLE_NOTIFY[mockRole()];
+  return {
+    language: notificationSettings.language,
+    languages: [
+      { code: 'en', label: 'English' },
+      { code: 'hi', label: 'हिन्दी (Hindi)' },
+    ],
+    types: NOTIFICATION_TYPES.filter(([t]) => !allowed || allowed.includes(t)).map(([type, label, hint]) => ({ type, label, hint, push: !notificationSettings.muted.has(type) })),
+  };
+};
+on('GET', '/vendor/dashboard/api/notifications/settings/', ({ db }) => [200, notificationSettingsPayload(db)]);
+on('PATCH', '/vendor/dashboard/api/notifications/settings/', ({ db, body }) => {
+  const notificationSettings = notificationPrefs(db);
+  const types = notificationSettingsPayload(db).types.map((t) => t.type);
+  if (body.language !== undefined && !['en', 'hi'].includes(body.language)) return [400, { language: ['Choose English or Hindi.'] }];
+  if (body.push && Object.entries(body.push).some(([k, v]) => !types.includes(k) || typeof v !== 'boolean')) return [400, { push: [`Give true or false for any of: ${types.join(', ')}.`] }];
+  if (body.language) notificationSettings.language = body.language;
+  for (const [k, on] of Object.entries(body.push ?? {})) (on ? notificationSettings.muted.delete(k) : notificationSettings.muted.add(k));
+  return [200, notificationSettingsPayload(db)];
+});
 on('POST', '/vendor/dashboard/api/notifications/read-all/', ({ db }) => {
   const n = db.serverNotifications.filter((x) => !x.is_read);
   n.forEach((x) => (x.is_read = true));
@@ -560,10 +598,43 @@ on('POST', '/api/v2/vendors/pos/tabs/:id/settle/', ({ db, params, body }) => db.
 on('POST', '/api/v2/vendors/pos/tabs/:id/cancel/', ({ db, params }) => db.cancelPosTab(Number(params.id)));
 
 // ─── Services / bookings / employees ───
-on('GET', '/vendor/dashboard/api/services/', ({ db, query }) => [200, paginate(db.shopServices.map((s) => ({ ...s, service_name: db.catalogName(s.service) })), query)]);
+on('GET', '/vendor/dashboard/api/services/', ({ db, query }) =>
+  [200, paginate(db.shopServices.map((s) => ({ ...s, service_name: s.custom_name || db.catalogName(s.service), catalogue_name: db.catalogName(s.service) })), query)],
+);
+// Like the server: the shop's own name/description, catalogue text alongside, and gallery photos.
+const serviceDetail = (db: MockDb, s: any) => {
+  const c = db.catalog.find((x: { id: string }) => x.id === s.service);
+  return { custom_name: '', custom_description: '', images: [], ...s, catalogue_name: c?.name ?? '', catalogue_description: c?.description ?? '' };
+};
 on('GET', '/vendor/dashboard/api/services/:id/', ({ db, params }) => {
   const s = db.shopServices.find((x) => x.id === Number(params.id));
-  return s ? [200, s] : [404, { detail: 'Not found.' }];
+  return s ? [200, serviceDetail(db, s)] : [404, { detail: 'Not found.' }];
+});
+on('PATCH', '/vendor/dashboard/api/services/:id/', ({ db, params, body }) => {
+  const s = db.shopServices.find((x) => x.id === Number(params.id));
+  if (!s) return [404, { detail: 'Not found.' }];
+  const data = body instanceof FormData ? Object.fromEntries([...body.entries()].filter(([k]) => k !== 'cover_image')) : body;
+  for (const k of ['custom_name', 'custom_description'] as const) if (typeof data[k] === 'string') data[k] = data[k].trim();
+  if ((data.custom_name ?? '').length > 120) return [400, { custom_name: ['Ensure this field has no more than 120 characters.'] }];
+  Object.assign(s, data);
+  return [200, serviceDetail(db, s)];
+});
+on('POST', '/vendor/dashboard/api/services/:id/images/', ({ db, params, body }) => {
+  const s = db.shopServices.find((x) => x.id === Number(params.id));
+  if (!s) return [404, { detail: 'Not found.' }];
+  if (mockRole() === 'staff') return [403, { detail: 'Your role cannot do this.' }];
+  s.images ??= [];
+  if (s.images.length >= 8) return [400, { image: ['A service can have at most 8 photos.'] }];
+  if (!(body instanceof FormData) || !body.get('image')) return [400, { image: ['Choose a photo.'] }];
+  const img = { id: Date.now() + s.images.length, url: `https://placehold.co/600x400?text=Photo+${s.images.length + 1}` };
+  s.images.push(img);
+  return [201, img];
+});
+on('DELETE', '/vendor/dashboard/api/services/:id/images/:imageId/', ({ db, params }) => {
+  const s = db.shopServices.find((x) => x.id === Number(params.id));
+  const before = s?.images?.length ?? 0;
+  if (s?.images) s.images = s.images.filter((i: { id: number }) => i.id !== Number(params.imageId));
+  return s && s.images.length < before ? [204, null] : [404, { detail: 'Not found.' }];
 });
 on('POST', '/vendor/dashboard/api/services/', ({ db, body }) => {
   const s = { id: db.shopServices.length + 1, cover_image: null, created_at: new Date().toISOString(), ...body };
