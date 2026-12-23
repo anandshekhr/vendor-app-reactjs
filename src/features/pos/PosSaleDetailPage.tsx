@@ -4,7 +4,7 @@ import { CheckCircle2, ExternalLink, FileText, Printer } from 'lucide-react';
 import { Button, Card, CardBody, CardHeader, Field, Input, Skeleton } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ErrorState } from '@/components/feedback/ErrorState';
-import { BackendGap } from '@/components/feedback/BackendGap';
+import { PosRefundCard } from './PosRefundCard';
 import { useAppSelector } from '@/hooks/store';
 import { Receipt, printReceipt } from '@/services/printing/Receipt';
 import { formatDateTime } from '@/utils/format';
@@ -119,9 +119,7 @@ export function PosSaleDetailPage() {
               </CardBody>
             </Card>
           )}
-          <BackendGap gap="G-9" title="Cancelling or refunding a POS sale is not supported by the server">
-            POS sales are recorded as delivered and have no permitted transitions. Contact support for corrections.
-          </BackendGap>
+          {o.source === 'pos' && scoped.data.items !== undefined && <PosRefundCard order={scoped.data} />}
         </div>
       </div>
     </>

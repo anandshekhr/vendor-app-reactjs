@@ -5,12 +5,16 @@ import { LocationMap } from './LocationMap';
 import { reverseGeocode, searchPlaces, type Place } from './geocode';
 import type { OnboardingDraft } from './draft';
 
-type Patch = Partial<Pick<OnboardingDraft, 'address' | 'city' | 'state' | 'zipCode' | 'latitude' | 'longitude'>>;
+type Place5 = Pick<OnboardingDraft, 'address' | 'city' | 'state' | 'zipCode' | 'latitude' | 'longitude'>;
+type Patch = Partial<Place5>;
 
 interface Props {
-  draft: OnboardingDraft;
+  /** Onboarding's draft, or the business profile's address editor. */
+  draft: Place5;
   errors: Record<string, string>;
   update: (patch: Patch) => void;
+  /** Text above the search box; null hides it. */
+  intro?: string | null;
 }
 
 const SEARCH_DELAY_MS = 450;
@@ -19,7 +23,7 @@ const SEARCH_DELAY_MS = 450;
  * Where the shop is: search for it, use the phone's location, or tap/drag the pin on the map. Moving the pin fills
  * in the address (the street line only while the vendor hasn't typed their own).
  */
-export function LocationStep({ draft, errors, update }: Props) {
+export function LocationStep({ draft, errors, update, intro }: Props) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Place[]>([]);
   const [searching, setSearching] = useState(false);
@@ -121,7 +125,7 @@ export function LocationStep({ draft, errors, update }: Props) {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-ink-muted">Customers nearby find you by this location, so pin the exact spot of your shop's entrance.</p>
+      {intro !== null && <p className="text-sm text-ink-muted">{intro ?? "Customers nearby find you by this location, so pin the exact spot of your shop's entrance."}</p>}
       <div className="relative">
         <Field label="Search your shop or address" controlId="place-search">
           <div className="relative">

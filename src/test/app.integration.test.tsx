@@ -60,6 +60,10 @@ describe('wallet', () => {
     const user = userEvent.setup();
     renderApp('/wallet', { authenticated: true });
     expect(await screen.findByText('₹10,100.50')).toBeInTheDocument();
+    // Lifetime totals come from the server, with no "not provided" notice.
+    expect(await screen.findByText('Lifetime totals')).toBeInTheDocument();
+    for (const label of ['Money added', 'Earnings', 'Withdrawn', 'Subscription charges', 'Refunds', 'Adjustments']) expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.queryByText(/\[G-4\]/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Add money' }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText(/^Amount \(₹\)/), '5');
@@ -316,7 +320,7 @@ describe('shop QR code', () => {
     expect(screen.getByRole('link', { name: /^Print$/ }).getAttribute('href')).toMatch(/^\/profile\/qr\/print\?code=/);
   });
 
-  it('explains when the server lacks the QR endpoint', async () => {
+  it('explains when QR codes are not available', async () => {
     renderApp('/profile/qr', {
       authenticated: true,
       adapterOverride: (cfg) => {
@@ -327,7 +331,7 @@ describe('shop QR code', () => {
         return undefined;
       },
     });
-    expect(await screen.findByText('Your API server does not have the shop QR endpoint yet')).toBeInTheDocument();
+    expect(await screen.findByText(/Shop QR codes aren’t available right now/)).toBeInTheDocument();
   });
 });
 

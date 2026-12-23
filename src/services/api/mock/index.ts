@@ -152,6 +152,44 @@ on('GET', '/vendor/dashboard/api/notifications/', ({ db, query }) => {
   unread.forEach((n) => (byType[n.type] = (byType[n.type] ?? 0) + 1));
   return [200, { ...paginate(rows, query, 20), unread_count: unread.length, unread_by_type: byType }];
 });
+// Per-person notification settings (vendor_dashboard/api/notifications.py NotificationSettingsView).
+const NOTIFICATION_TYPES: [string, string, string][] = [
+  ['new_order', 'New order', 'Orders placed by customers'],
+  ['new_booking', 'New booking', 'Service bookings'],
+  ['billing', 'Subscription & billing', 'Subscription charges, unpaid dues, shop paused or reopened'],
+  ['withdrawal', 'Withdrawal', 'Withdrawals paid or rejected'],
+  ['stock', 'Stock', 'Stock alerts'],
+  ['account', 'Account', 'Account, team and digital product updates'],
+];
+const ROLE_NOTIFY: Record<string, string[]> = { manager: ['new_order', 'new_booking', 'stock'], staff: ['new_order', 'new_booking'] };
+type NotificationPrefs = { language: string; muted: Set<string> };
+const prefsOf = new WeakMap<object, NotificationPrefs>();
+const notificationPrefs = (db: object) => {
+  if (!prefsOf.has(db)) prefsOf.set(db, { language: 'en', muted: new Set() });
+  return prefsOf.get(db)!;
+};
+const notificationSettingsPayload = (db: object) => {
+  const notificationSettings = notificationPrefs(db);
+  const allowed = ROLE_NOTIFY[mockRole()];
+  return {
+    language: notificationSettings.language,
+    languages: [
+      { code: 'en', label: 'English' },
+      { code: 'hi', label: 'हिन्दी (Hindi)' },
+    ],
+    types: NOTIFICATION_TYPES.filter(([t]) => !allowed || allowed.includes(t)).map(([type, label, hint]) => ({ type, label, hint, push: !notificationSettings.muted.has(type) })),
+  };
+};
+on('GET', '/vendor/dashboard/api/notifications/settings/', ({ db }) => [200, notificationSettingsPayload(db)]);
+on('PATCH', '/vendor/dashboard/api/notifications/settings/', ({ db, body }) => {
+  const notificationSettings = notificationPrefs(db);
+  const types = notificationSettingsPayload(db).types.map((t) => t.type);
+  if (body.language !== undefined && !['en', 'hi'].includes(body.language)) return [400, { language: ['Choose English or Hindi.'] }];
+  if (body.push && Object.entries(body.push).some(([k, v]) => !types.includes(k) || typeof v !== 'boolean')) return [400, { push: [`Give true or false for any of: ${types.join(', ')}.`] }];
+  if (body.language) notificationSettings.language = body.language;
+  for (const [k, on] of Object.entries(body.push ?? {})) (on ? notificationSettings.muted.delete(k) : notificationSettings.muted.add(k));
+  return [200, notificationSettingsPayload(db)];
+});
 on('POST', '/vendor/dashboard/api/notifications/read-all/', ({ db }) => {
   const n = db.serverNotifications.filter((x) => !x.is_read);
   n.forEach((x) => (x.is_read = true));
@@ -200,6 +238,65 @@ on('PATCH', '/vendor/dashboard/api/store/profile/', ({ db, body }) => {
   return [200, { ...db.shop, paused_for_dues: db.billingPaused() }];
 });
 on('GET', '/vendor/dashboard/api/store/hours/', ({ db }) => [200, db.hours]);
+
+// ─── Holidays, shop address, own contact details (vendor_dashboard/api/shop_settings.py) ───
+const holidays: { id: number; start_date: string; end_date: string; note: string }[] = [];
+let holidaySeq = 1;
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+on('GET', '/vendor/dashboard/api/store/holidays/', () => [200, { results: holidays.filter((h) => h.end_date >= todayIso()), max_days: 60 }]);
+on('POST', '/vendor/dashboard/api/store/holidays/', ({ body }) => {
+  if (mockRole() === 'staff') return [403, { detail: 'You do not have permission to perform this action.' }];
+  const start = String(body?.start_date ?? '');
+  const end = String(body?.end_date || start);
+  if (!start || start < todayIso()) return [400, { start_date: ['Choose today or a later date.'] }];
+  if (end < start) return [400, { end_date: ['The last day must be on or after the first.'] }];
+  if (holidays.some((h) => h.start_date <= end && h.end_date >= start)) return [400, { start_date: ['These dates overlap a holiday you already added.'] }];
+  const row = { id: holidaySeq++, start_date: start, end_date: end, note: String(body?.note ?? '').trim() };
+  holidays.push(row);
+  holidays.sort((a, b) => a.start_date.localeCompare(b.start_date));
+  return [201, row];
+});
+on('DELETE', '/vendor/dashboard/api/store/holidays/:id/', ({ params }) => {
+  const i = holidays.findIndex((h) => h.id === Number(params.id));
+  if (i < 0) return [404, { detail: 'Holiday not found.' }];
+  holidays.splice(i, 1);
+  return [204, null];
+});
+const shopAddress = { address_line1: '12 MG Road', address_line2: '', city: 'Bengaluru', state: 'Karnataka', country: 'India', pincode: '560001', latitude: '12.975000', longitude: '77.605000' };
+on('GET', '/vendor/dashboard/api/store/location/', () => [200, { ...shopAddress, can_edit: mockRole() === 'owner' }]);
+on('PATCH', '/vendor/dashboard/api/store/location/', ({ db, body }) => {
+  if (mockRole() !== 'owner') return [403, { detail: 'Only the shop owner can change the address.' }];
+  if (body?.pincode !== undefined && !/^\d{6}$/.test(String(body.pincode))) return [400, { pincode: ['Enter a 6-digit PIN code.'] }];
+  Object.assign(shopAddress, body);
+  if (db.me.shop) db.me.shop.address = [shopAddress.address_line1, shopAddress.city, shopAddress.state, shopAddress.pincode].filter(Boolean).join(', ');
+  return [200, { ...shopAddress, can_edit: true }];
+});
+const contact = (db: MockDb) => ({ phone_number: `+91${db.me.user.phone_number.slice(-10)}`, email: db.me.user.email, is_email_verified: false });
+on('GET', '/vendor/dashboard/api/me/contact/', ({ db }) => [200, contact(db)]);
+on('PATCH', '/vendor/dashboard/api/me/contact/', ({ db, body }) => {
+  const email = String(body?.email ?? '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return [400, { email: ['Enter a valid email address.'] }];
+  db.me.user.email = email;
+  return [200, contact(db)];
+});
+const pendingPhone = new Map<string, string>();
+on('POST', '/vendor/dashboard/api/me/contact/phone/', ({ db, body }) => {
+  const digits = String(body?.phone_number ?? '').replace(/\D/g, '').slice(-10);
+  if (!/^[6-9]\d{9}$/.test(digits)) return [400, { phone_number: ['Enter a 10-digit mobile number.'] }];
+  if (digits === db.me.user.phone_number.slice(-10)) return [400, { phone_number: ['This is already your number.'] }];
+  pendingPhone.set(digits, '123456'); // mock code
+  return [200, { detail: 'We sent a code to the new number.', phone_number: `+91${digits}` }];
+});
+on('POST', '/vendor/dashboard/api/me/contact/phone/verify/', ({ db, body }) => {
+  const digits = String(body?.phone_number ?? '').replace(/\D/g, '').slice(-10);
+  if (pendingPhone.get(digits) !== String(body?.otp ?? '')) return [400, { otp: ['Invalid or expired code. Please try again.'] }];
+  pendingPhone.delete(digits);
+  db.me.user.phone_number = digits;
+  return [200, contact(db)];
+});
 on('PUT', '/vendor/dashboard/api/store/hours/', ({ db, body }) => {
   db.hours = (body as any[]).map((r) => ({ day_of_week: r.day, opening_time: r.opening_time, closing_time: r.closing_time, is_open: r.is_open }));
   return [200, db.hours];
@@ -492,6 +589,7 @@ on('GET', '/api/v2/vendors/pos/lookup/', ({ db, query }) => {
   return [200, db.products.filter((p) => p.is_active && p.name.toLowerCase().includes(q)).slice(0, 20).map(db.posProduct)];
 });
 on('POST', '/api/v2/vendors/pos/checkout/', ({ db, body, headers }) => db.posCheckout(body, headers['idempotency-key']));
+on('POST', '/api/v2/vendors/pos/orders/:id/refund/', ({ db, params, body, headers }) => db.posRefund(Number(params.id), body, headers['idempotency-key']));
 on('POST', '/api/v2/vendors/pos/orders/:id/payment/', ({ db, params }) => db.confirmPosPayment(Number(params.id)));
 on('GET', '/api/v2/vendors/pos/tabs/', ({ db, query }) => db.listPosTabs(query.get('status') || 'open'));
 on('POST', '/api/v2/vendors/pos/tabs/', ({ db, body }) => db.openPosTab(body));
@@ -500,10 +598,43 @@ on('POST', '/api/v2/vendors/pos/tabs/:id/settle/', ({ db, params, body }) => db.
 on('POST', '/api/v2/vendors/pos/tabs/:id/cancel/', ({ db, params }) => db.cancelPosTab(Number(params.id)));
 
 // ─── Services / bookings / employees ───
-on('GET', '/vendor/dashboard/api/services/', ({ db, query }) => [200, paginate(db.shopServices.map((s) => ({ ...s, service_name: db.catalogName(s.service) })), query)]);
+on('GET', '/vendor/dashboard/api/services/', ({ db, query }) =>
+  [200, paginate(db.shopServices.map((s) => ({ ...s, service_name: s.custom_name || db.catalogName(s.service), catalogue_name: db.catalogName(s.service) })), query)],
+);
+// Like the server: the shop's own name/description, catalogue text alongside, and gallery photos.
+const serviceDetail = (db: MockDb, s: any) => {
+  const c = db.catalog.find((x: { id: string }) => x.id === s.service);
+  return { custom_name: '', custom_description: '', images: [], ...s, catalogue_name: c?.name ?? '', catalogue_description: c?.description ?? '' };
+};
 on('GET', '/vendor/dashboard/api/services/:id/', ({ db, params }) => {
   const s = db.shopServices.find((x) => x.id === Number(params.id));
-  return s ? [200, s] : [404, { detail: 'Not found.' }];
+  return s ? [200, serviceDetail(db, s)] : [404, { detail: 'Not found.' }];
+});
+on('PATCH', '/vendor/dashboard/api/services/:id/', ({ db, params, body }) => {
+  const s = db.shopServices.find((x) => x.id === Number(params.id));
+  if (!s) return [404, { detail: 'Not found.' }];
+  const data = body instanceof FormData ? Object.fromEntries([...body.entries()].filter(([k]) => k !== 'cover_image')) : body;
+  for (const k of ['custom_name', 'custom_description'] as const) if (typeof data[k] === 'string') data[k] = data[k].trim();
+  if ((data.custom_name ?? '').length > 120) return [400, { custom_name: ['Ensure this field has no more than 120 characters.'] }];
+  Object.assign(s, data);
+  return [200, serviceDetail(db, s)];
+});
+on('POST', '/vendor/dashboard/api/services/:id/images/', ({ db, params, body }) => {
+  const s = db.shopServices.find((x) => x.id === Number(params.id));
+  if (!s) return [404, { detail: 'Not found.' }];
+  if (mockRole() === 'staff') return [403, { detail: 'Your role cannot do this.' }];
+  s.images ??= [];
+  if (s.images.length >= 8) return [400, { image: ['A service can have at most 8 photos.'] }];
+  if (!(body instanceof FormData) || !body.get('image')) return [400, { image: ['Choose a photo.'] }];
+  const img = { id: Date.now() + s.images.length, url: `https://placehold.co/600x400?text=Photo+${s.images.length + 1}` };
+  s.images.push(img);
+  return [201, img];
+});
+on('DELETE', '/vendor/dashboard/api/services/:id/images/:imageId/', ({ db, params }) => {
+  const s = db.shopServices.find((x) => x.id === Number(params.id));
+  const before = s?.images?.length ?? 0;
+  if (s?.images) s.images = s.images.filter((i: { id: number }) => i.id !== Number(params.imageId));
+  return s && s.images.length < before ? [204, null] : [404, { detail: 'Not found.' }];
 });
 on('POST', '/vendor/dashboard/api/services/', ({ db, body }) => {
   const s = { id: db.shopServices.length + 1, cover_image: null, created_at: new Date().toISOString(), ...body };
@@ -543,7 +674,19 @@ on('POST', '/api/v2/shops/providers/:id/availability/', ({ db, params, body }) =
 // ─── Wallet ───
 on('GET', '/vendor/dashboard/api/wallet/', ({ db }) => [200, { wallet: { id: 1, balance: db.balance.toFixed(2) }, pending_payout: db.pendingWithdrawals().toFixed(2), transactions: db.transactions }]);
 // Like the server: ₹350 always stays in the wallet and can't be withdrawn.
-on('GET', '/api/v2/vendors/wallet/balance/', ({ db }) => [200, { balance: db.balance.toFixed(2), available_balance: db.withdrawable().toFixed(2), pending_withdrawals: db.pendingWithdrawals().toFixed(2), minimum_balance: '350.00' }]);
+on('GET', '/api/v2/vendors/wallet/balance/', ({ db }) => {
+  // Lifetime totals like wallet/totals.py: recharges, other credits, completed withdrawals, refunds.
+  const sum = (rows: { amount: string | number }[]) => rows.reduce((n, r) => n + Number(r.amount), 0).toFixed(2);
+  const credits = db.transactions.filter((t) => t.transaction_type === 'credit');
+  const isRecharge = (t: { description: string }) => /recharge/i.test(t.description);
+  const isRefund = (t: { description: string }) => /^refund/i.test(t.description);
+  return [200, {
+    balance: db.balance.toFixed(2), available_balance: db.withdrawable().toFixed(2), pending_withdrawals: db.pendingWithdrawals().toFixed(2), minimum_balance: '350.00',
+    total_added: sum(credits.filter(isRecharge)), total_earnings: sum(credits.filter((t) => !isRecharge(t) && !isRefund(t))),
+    total_withdrawn: sum(db.withdrawals.filter((w) => w.status === 'completed')), total_subscription_charges: '0.00',
+    total_refunds: sum(credits.filter(isRefund)), total_adjustments: '0.00',
+  }];
+});
 // Mirrors wallet/recharge.py (recharge_quote / start_recharge / complete_recharge): 2% gateway charges + 18% GST on
 // them, on top of the wallet amount. The mock has no Razorpay: its key tells the portal to skip the checkout.
 const mockRecharges = new Map<string, { amount: number; done: boolean }>();

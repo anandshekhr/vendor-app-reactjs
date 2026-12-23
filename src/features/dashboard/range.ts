@@ -1,17 +1,27 @@
+import { isoDay, presetRange } from '@/features/reports/ranges';
+import type { ReportSummary } from '@/types/api';
+
 export type RangeKey = 'today' | 'yesterday' | '7d' | '14d' | '30d' | 'custom';
 
-/**
- * The dashboard endpoint returns a fixed 14-day `daily_sales` series. Ranges inside that window are sliced from it
- * (real server data); longer/custom ranges need a reports endpoint (API_MAPPING G-4) and are disabled.
- */
-export const RANGE_OPTIONS: { key: RangeKey; label: string; supported: boolean }[] = [
-  { key: 'today', label: 'Today', supported: true },
-  { key: 'yesterday', label: 'Yesterday', supported: true },
-  { key: '7d', label: '7 days', supported: true },
-  { key: '14d', label: '14 days', supported: true },
-  { key: '30d', label: '30 days', supported: false },
-  { key: 'custom', label: 'Custom', supported: false },
+/** Chart ranges. Every range reads the reports endpoint (GET reports/summary/?from=&to=), the same figures as Reports. */
+export const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
+  { key: 'today', label: 'Today' },
+  { key: 'yesterday', label: 'Yesterday' },
+  { key: '7d', label: '7 days' },
+  { key: '14d', label: '14 days' },
+  { key: '30d', label: '30 days' },
+  { key: 'custom', label: 'Custom' },
 ];
+
+/** The inclusive local dates for a range; `custom` uses the dates the vendor picked. */
+export function rangeDates(key: RangeKey, custom: { from: string; to: string }, now = new Date()): { from: string; to: string } {
+  if (key === 'custom') return custom;
+  if (key === '14d') {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 13);
+    return { from: isoDay(day), to: isoDay(now) };
+  }
+  return presetRange(key, now);
+}
 
 export interface SeriesPoint {
   date: string;
@@ -19,22 +29,13 @@ export interface SeriesPoint {
   total: number;
 }
 
-export function sliceDailySales(series: { date: string; total: number }[], range: RangeKey): SeriesPoint[] {
-  const points = series.map((p) => ({
+/** Delivered-order revenue per day from a report. */
+export function reportSeries(daily: ReportSummary['daily']): SeriesPoint[] {
+  return daily.map((p) => ({
     date: p.date,
-    total: Number(p.total) || 0,
+    total: Number(p.order_revenue) || 0,
     label: new Date(`${p.date}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
   }));
-  switch (range) {
-    case 'today':
-      return points.slice(-1);
-    case 'yesterday':
-      return points.slice(-2, -1);
-    case '7d':
-      return points.slice(-7);
-    default:
-      return points;
-  }
 }
 
 export function sumSeries(points: SeriesPoint[]): number {

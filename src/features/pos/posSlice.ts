@@ -123,6 +123,18 @@ export function estimateTotal(lines: CartLine[]): number {
   return lines.reduce((sum, l) => sum + lineUnitPrice(l) * l.quantity, 0);
 }
 
+/**
+ * GST the server adds on top for products whose price doesn't include it (per line, rounded to the paisa, on the
+ * line before the bill discount -- api-services POSCheckoutAPI). Estimate only: the server's figure is final.
+ */
+export function estimateTax(lines: CartLine[]): number {
+  return lines.reduce((sum, l) => {
+    const rate = Number(l.product.tax_percentage ?? 0);
+    if (l.product.price_includes_gst !== false || !rate) return sum;
+    return sum + Math.round(lineUnitPrice(l) * l.quantity * rate) / 100;
+  }, 0);
+}
+
 function sameAddons(a: PosAddon[], b: PosAddon[]): boolean {
   return a.length === b.length && a.every((x, i) => x.name === b[i].name && Number(x.amount) === Number(b[i].amount));
 }

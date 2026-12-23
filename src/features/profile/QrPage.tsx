@@ -5,7 +5,6 @@ import { Badge, Button, Card, CardBody, CardHeader, Dialog, Field, Input, Skelet
 import { PageHeader } from '@/components/layout/PageHeader';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { ErrorState } from '@/components/feedback/ErrorState';
-import { BackendGap } from '@/components/feedback/BackendGap';
 import { useAppSelector } from '@/hooks/store';
 import { useToast } from '@/hooks/useToast';
 import { isApiError } from '@/services/api/errors';
@@ -79,9 +78,9 @@ export function QrPage() {
       return (
         <>
           <PageHeader title="Shop QR code" />
-          <BackendGap gap="QR" title="Your API server does not have the shop QR endpoint yet">
-            Deploy the api-services vendor-portal update (<span className="font-mono">/vendor/dashboard/api/store/qr/</span>) to create and print QR codes here.
-          </BackendGap>
+          <Card>
+            <CardBody className="text-sm text-ink-muted">Shop QR codes aren’t available right now. Please try again later, or contact support if this continues.</CardBody>
+          </Card>
         </>
       );
     }

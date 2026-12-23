@@ -8,7 +8,6 @@ import { DataTable } from '@/components/tables/DataTable';
 import { Pagination } from '@/components/tables/Pagination';
 import { StatusBadge } from '@/components/feedback/StatusBadge';
 import { EmptyState } from '@/components/feedback/EmptyState';
-import { BackendGap } from '@/components/feedback/BackendGap';
 import { Tabs } from '@/components/ui';
 import { config } from '@/constants/config';
 import { formatCurrency, formatDateTime } from '@/utils/format';
@@ -54,15 +53,6 @@ export function DeliveriesPage() {
         <StatCard label="In transit" value={transit.data?.count ?? '—'} icon={<Truck className="h-4 w-4" />} loading={transit.isLoading} />
         <StatCard label="Delivered (all time)" value={delivered.data?.count ?? '—'} icon={<PackageCheck className="h-4 w-4" />} loading={delivered.isLoading} />
       </div>
-      {list.data && list.data.results.length > 0 && list.data.results[0].delivery === undefined ? (
-        <BackendGap className="mb-5" gap="G-6" title="Rider details need the api-services vendor-portal update">
-          Until it is deployed, only the order status is shown here.
-        </BackendGap>
-      ) : (
-        <BackendGap className="mb-5" gap="G-6" title="Live rider location and ETA are not exposed to vendors yet">
-          Rider search state, the assigned rider and their phone number are shown once available.
-        </BackendGap>
-      )}
       {needsAttention.length > 0 && (
         <Card className="mb-5">
           <CardHeader title="Needs your attention" description="No rider found, search stopped, or the delivery service was unreachable." />
