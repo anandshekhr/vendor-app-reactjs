@@ -238,7 +238,9 @@ test('wallet: add money', async ({ page }) => {
   await page.getByRole('button', { name: 'Add money' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: '₹1,000.00' }).click();
-  await dialog.getByRole('button', { name: 'Pay ₹1,000.00' }).click();
+  // ₹1,000 + ₹20 gateway charges + ₹3.60 GST on them.
+  await expect(dialog.getByLabel('Payment summary')).toContainText('₹1,023.60');
+  await dialog.getByRole('button', { name: 'Pay ₹1,023.60' }).click();
   await expect(page.getByText('₹1,000.00 added to your wallet')).toBeVisible();
   await expect(page.getByText('₹11,100.50')).toBeVisible();
   expect(errors).toEqual([]);
