@@ -543,7 +543,19 @@ on('POST', '/api/v2/shops/providers/:id/availability/', ({ db, params, body }) =
 // ─── Wallet ───
 on('GET', '/vendor/dashboard/api/wallet/', ({ db }) => [200, { wallet: { id: 1, balance: db.balance.toFixed(2) }, pending_payout: db.pendingWithdrawals().toFixed(2), transactions: db.transactions }]);
 // Like the server: ₹350 always stays in the wallet and can't be withdrawn.
-on('GET', '/api/v2/vendors/wallet/balance/', ({ db }) => [200, { balance: db.balance.toFixed(2), available_balance: db.withdrawable().toFixed(2), pending_withdrawals: db.pendingWithdrawals().toFixed(2), minimum_balance: '350.00' }]);
+on('GET', '/api/v2/vendors/wallet/balance/', ({ db }) => {
+  // Lifetime totals like wallet/totals.py: recharges, other credits, completed withdrawals, refunds.
+  const sum = (rows: { amount: string | number }[]) => rows.reduce((n, r) => n + Number(r.amount), 0).toFixed(2);
+  const credits = db.transactions.filter((t) => t.transaction_type === 'credit');
+  const isRecharge = (t: { description: string }) => /recharge/i.test(t.description);
+  const isRefund = (t: { description: string }) => /^refund/i.test(t.description);
+  return [200, {
+    balance: db.balance.toFixed(2), available_balance: db.withdrawable().toFixed(2), pending_withdrawals: db.pendingWithdrawals().toFixed(2), minimum_balance: '350.00',
+    total_added: sum(credits.filter(isRecharge)), total_earnings: sum(credits.filter((t) => !isRecharge(t) && !isRefund(t))),
+    total_withdrawn: sum(db.withdrawals.filter((w) => w.status === 'completed')), total_subscription_charges: '0.00',
+    total_refunds: sum(credits.filter(isRefund)), total_adjustments: '0.00',
+  }];
+});
 // Mirrors wallet/recharge.py (recharge_quote / start_recharge / complete_recharge): 2% gateway charges + 18% GST on
 // them, on top of the wallet amount. The mock has no Razorpay: its key tells the portal to skip the checkout.
 const mockRecharges = new Map<string, { amount: number; done: boolean }>();

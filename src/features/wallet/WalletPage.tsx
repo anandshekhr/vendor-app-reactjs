@@ -2,11 +2,11 @@ import { formatCurrency } from '@/utils/format';
 import { Link, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { ArrowDownToLine, Clock, Landmark, Plus, Wallet } from 'lucide-react';
-import { Button, Card, CardHeader } from '@/components/ui';
+import { Button, Card, CardBody, CardHeader } from '@/components/ui';
+import type { WalletBalanceBreakdown } from '@/types/api';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StatCard } from '@/components/layout/StatCard';
 import { ErrorState } from '@/components/feedback/ErrorState';
-import { BackendGap } from '@/components/feedback/BackendGap';
 import { useGetBalanceBreakdownQuery, useGetWalletQuery } from './api';
 import { TransactionsTable } from './TransactionsTable';
 import { AddMoneyDialog } from './AddMoneyDialog';
@@ -65,9 +65,7 @@ export function WalletPage() {
           />
         </div>
       )}
-      <BackendGap className="mb-5" gap="G-4" title="Total earnings, total withdrawn and refund/adjustment totals are not provided by the server">
-        They are not computed in the browser from partial lists, to avoid showing inaccurate financial figures.
-      </BackendGap>
+      {b?.total_added !== undefined && <LifetimeTotals b={b} />}
       <Card>
         <CardHeader
           title="Recent transactions"
@@ -82,5 +80,33 @@ export function WalletPage() {
         <TransactionsTable rows={wallet.data?.transactions.slice(0, 10)} loading={wallet.isLoading} error={wallet.error} onRetry={wallet.refetch} />
       </Card>
     </>
+  );
+}
+
+/** Lifetime totals, worked out by the server from the records that own them (never from a partial list here). */
+function LifetimeTotals({ b }: { b: WalletBalanceBreakdown }) {
+  const rows: [string, string | undefined, string][] = [
+    ['Money added', b.total_added, 'Recharges, without gateway charges'],
+    ['Earnings', b.total_earnings, 'Credits such as cashback and rental earnings'],
+    ['Withdrawn', b.total_withdrawn, 'Completed withdrawals'],
+    ['Subscription charges', b.total_subscription_charges, 'Paid from the wallet'],
+    ['Refunds', b.total_refunds, 'Refunded to the wallet'],
+    ['Adjustments', b.total_adjustments, 'By TheNearByShop, credits minus debits'],
+  ];
+  return (
+    <Card className="mb-5">
+      <CardHeader title="Lifetime totals" />
+      <CardBody>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-6">
+          {rows.map(([label, value, hint]) => (
+            <div key={label}>
+              <dt className="text-xs text-ink-muted">{label}</dt>
+              <dd className="tabular text-base font-semibold">{formatCurrency(value ?? 0)}</dd>
+              <p className="text-[11px] leading-tight text-ink-subtle">{hint}</p>
+            </div>
+          ))}
+        </dl>
+      </CardBody>
+    </Card>
   );
 }

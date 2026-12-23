@@ -1119,6 +1119,9 @@ export function createMockDb() {
           low_stock_products: products.filter((p) => p.stock <= p.low_stock_threshold).length,
           wallet_balance: balance.toFixed(2),
           pending_payout: db.pendingWithdrawals().toFixed(2),
+          // Like the server: customer messages the shop hasn't read, and in how many conversations.
+          unread_messages: db.threadList().reduce((n, t) => n + t.unread_count, 0),
+          unread_conversations: db.threadList().filter((t) => t.unread_count > 0).length,
         },
         daily_sales: days,
         orders_by_category: categories.map((c, i) => ({ name: c.name, count: 9 - i * 2 })),
