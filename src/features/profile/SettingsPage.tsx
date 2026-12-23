@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { ChevronRight, Database, LogOut, Monitor, Moon, Printer, Sun } from 'lucide-react';
 import { Button, Card, CardBody, CardHeader, ConfirmDialog } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { BackendGap } from '@/components/feedback/BackendGap';
 import { setTheme, type ThemePreference } from '@/app/uiSlice';
 import { useAppDispatch, useAppSelector } from '@/hooks/store';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
@@ -63,7 +62,7 @@ export function SettingsPage() {
             <Button variant="outline" leftIcon={<LogOut className="h-4 w-4" />} onClick={() => setConfirmLogout(true)}>
               Sign out of this device
             </Button>
-            <BackendGap gap="G-1" title="Signing out does not revoke tokens on the server yet" />
+            <p className="text-xs text-ink-muted">Signing out also revokes this device's session on the server.</p>
           </CardBody>
         </Card>
         <Card>

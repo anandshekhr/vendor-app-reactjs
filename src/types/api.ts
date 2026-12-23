@@ -107,6 +107,9 @@ export interface ShopProfile {
   building_has_lift?: boolean | null;
   /** The shop's own charge for orders inside its building (0 = free); null = the platform's floor-based rate. */
   in_building_delivery_charge?: Decimal | null;
+  /** How far the shop delivers from its pin (km); null = the platform default. Missing on older servers. */
+  delivery_radius_km?: Decimal | null;
+  default_delivery_radius_km?: number;
   is_accepting_orders: boolean;
   /** Billing closed the shop for overdue subscription dues; it can't be reopened until they're paid. */
   paused_for_dues?: boolean;
@@ -179,6 +182,9 @@ export interface DashboardStats {
   /** null for team members: the wallet is the owner's. */
   wallet_balance: Decimal | null;
   pending_payout: Decimal | null;
+  /** Customer chat messages the shop hasn't read (absent on older servers). */
+  unread_messages?: number;
+  unread_conversations?: number;
 }
 
 export interface DashboardResponse {
@@ -366,6 +372,30 @@ export interface OrderDetail extends ContactPrivacy {
   ready_at?: ISODateTime | null;
   out_for_delivery_at?: ISODateTime | null;
   cancelled_at?: ISODateTime | null;
+  /** POS refunds (api-services api/v2/pos_refunds.py). Missing on older servers. */
+  refunded_amount?: Decimal;
+  refunds?: PosRefund[];
+  /** This user may cancel or refund this POS sale now. */
+  can_refund?: boolean;
+}
+
+export interface PosRefund {
+  id: number;
+  amount: Decimal;
+  items: { item_id: number; name: string; quantity: number; amount: Decimal }[];
+  reason: string;
+  method: string;
+  restocked: boolean;
+  cancelled_sale: boolean;
+  created_at: ISODateTime;
+}
+
+export interface PosRefundRequest {
+  reason: string;
+  /** Omit to refund everything left (cancels the sale). */
+  items?: { item_id: number; quantity: number }[];
+  restock: boolean;
+  refund_method?: PosPaymentMethod;
 }
 
 export interface VendorOrderItem {
@@ -377,6 +407,8 @@ export interface VendorOrderItem {
   quantity: number;
   unit_price: Decimal;
   line_total: Decimal | null;
+  /** POS units refunded so far. */
+  refunded_quantity?: number;
 }
 
 /** Full VendorOrder from /api/v2/vendors/orders/<id>/ (vendor service / v2). */
@@ -409,6 +441,7 @@ export interface VendorOrderFull {
   out_for_delivery_at: ISODateTime | null;
   delivered_at: ISODateTime | null;
   cancelled_at: ISODateTime | null;
+  refunded_amount?: Decimal;
   rejection_reason: string;
   created_at: ISODateTime;
   updated_at: ISODateTime;
@@ -548,6 +581,8 @@ export interface ScannedProduct {
   final_price: Decimal;
   stock: number;
   image: string | null;
+  tax_percentage?: Decimal | null;
+  price_includes_gst?: boolean;
 }
 
 export type BarcodeType = 'EAN13' | 'EAN8' | 'UPC' | 'CODE128' | 'CODE39' | 'QR' | 'OTHER';
@@ -641,6 +676,9 @@ export interface PosProduct {
   final_price: Decimal;
   stock: number;
   image: string | null;
+  /** GST %; when price_includes_gst is false it is added on top at checkout. Missing on older servers. */
+  tax_percentage?: Decimal | null;
+  price_includes_gst?: boolean;
 }
 
 export type PosPaymentMethod = 'cash' | 'card' | 'upi';
@@ -883,6 +921,13 @@ export interface WalletBalanceBreakdown {
   pending_withdrawals: string;
   /** Always kept in the wallet (₹350): pays subscription charges, can't be withdrawn. Older servers omit it. */
   minimum_balance?: string;
+  /** Lifetime totals (server-computed; absent on older servers). */
+  total_added?: string;
+  total_earnings?: string;
+  total_withdrawn?: string;
+  total_subscription_charges?: string;
+  total_refunds?: string;
+  total_adjustments?: string;
 }
 
 export interface BankAccount {
@@ -1567,4 +1612,37 @@ export interface TeamPayload {
   limit: number;
   used: number;
   can_add: boolean;
+}
+
+/** A day or run of days the shop is closed (api-services store/holidays/). */
+export interface ShopHoliday {
+  id: number;
+  start_date: string;
+  end_date: string;
+  note: string;
+}
+
+export interface ShopHolidays {
+  results: ShopHoliday[];
+  max_days: number;
+}
+
+/** The shop's address and map pin (store/location/); only the owner may change it. */
+export interface ShopAddress {
+  address_line1?: string;
+  address_line2?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  pincode?: string;
+  latitude?: string | null;
+  longitude?: string | null;
+  can_edit: boolean;
+}
+
+/** The logged-in user's own contact details (me/contact/). */
+export interface MyContact {
+  phone_number: string;
+  email: string;
+  is_email_verified: boolean;
 }

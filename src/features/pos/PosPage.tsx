@@ -18,7 +18,6 @@ import {
 import { Badge, Button, Checkbox, Dialog, Field, Input, Select } from '@/components/ui';
 import { SearchInput } from '@/components/forms/SearchInput';
 import { EmptyState } from '@/components/feedback/EmptyState';
-import { BackendGap } from '@/components/feedback/BackendGap';
 import { useAppDispatch, useAppSelector } from '@/hooks/store';
 import { useDebounce } from '@/hooks/useDebounce';
 import { config } from '@/constants/config';
@@ -46,6 +45,7 @@ import {
   cartCleared,
   checkoutItems,
   customerChanged,
+  estimateTax,
   estimateTotal,
   itemCount,
   lineIncremented,
@@ -156,6 +156,8 @@ export function PosPage() {
   const [payLater, setPayLater] = useState(false);
   const [paymentReference, setPaymentReference] = useState('');
   const [discount, setDiscount] = useState('');
+  // The discount is typed in rupees or as a % of the items; the server is always sent rupees.
+  const [discountMode, setDiscountMode] = useState<'amount' | 'percent'>('amount');
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
   const [ambiguous, setAmbiguous] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
@@ -188,9 +190,12 @@ export function PosPage() {
 
   const stale = isCatalogueStale(catalogueSyncedAt);
   const itemsTotal = estimateTotal(cart.lines);
-  const discountValue = online && !selectedTab ? Math.max(0, Number(discount) || 0) : 0;
-  const discountInvalid = discountValue > itemsTotal;
-  const total = Math.max(0, itemsTotal - discountValue);
+  const typedDiscount = Math.max(0, Number(discount) || 0);
+  const discountValue = online && !selectedTab ? Math.round((discountMode === 'percent' ? (itemsTotal * Math.min(typedDiscount, 100)) / 100 : typedDiscount) * 100) / 100 : 0;
+  const discountInvalid = discountValue > itemsTotal || (discountMode === 'percent' && typedDiscount > 100);
+  // GST added on top for products priced without it (as the server does at checkout).
+  const taxValue = estimateTax(cart.lines);
+  const total = Math.max(0, itemsTotal - discountValue) + taxValue;
   const count = itemCount(cart.lines);
   const methodNeedsConfirmation = cart.paymentMethod !== 'cash';
   const offlineMethodBlocked = !online && !isOfflinePaymentAllowed(cart.paymentMethod);
@@ -200,7 +205,7 @@ export function PosPage() {
   useEffect(() => {
     idempotencyKey.current = uuid();
     setAmbiguous(false);
-  }, [cart.lines, cart.paymentMethod, discount, payLater, tabId]);
+  }, [cart.lines, cart.paymentMethod, discount, discountMode, payLater, tabId]);
 
   // When the tab was chosen; only a tab list fetched after that can say the tab is gone (a new tab isn't listed yet).
   const tabChosenAt = useRef(0);
@@ -402,9 +407,9 @@ export function PosPage() {
         clientReference: sale.clientReference,
         createdAt: sale.createdAt,
         lines: sale.items.map((i) => ({ name: lineLabel(i.name, i.addons), quantity: i.quantity, unitPrice: i.unitPrice, lineTotal: Number(i.unitPrice) * i.quantity })),
-        itemTotal: sale.provisionalTotal,
+        itemTotal: (Number(sale.provisionalTotal) - taxValue).toFixed(2),
         discount: null,
-        tax: null,
+        tax: taxValue ? taxValue.toFixed(2) : null,
         total: sale.provisionalTotal,
         paymentMethod: sale.paymentMethod,
         customerName: sale.customerName,
@@ -584,30 +589,48 @@ export function PosPage() {
             <dd className="tabular">{formatCurrency(itemsTotal)}</dd>
           </div>
           <div className="flex items-center justify-between gap-3 text-ink-muted">
-            <dt>Discount (₹)</dt>
+            <dt>Discount</dt>
             <dd>
               {selectedTab ? (
                 <span className="text-xs">When settling</span>
               ) : online ? (
-                <Input
-                  // The cart renders twice (desktop panel + mobile drawer), so no shared id/htmlFor here.
-                  aria-label="Discount (₹)"
-                  inputMode="decimal"
-                  className="h-8 w-28 text-right"
-                  value={discount}
-                  aria-invalid={discountInvalid || undefined}
-                  onChange={(e) => setDiscount(e.target.value.replace(/[^\d.]/g, ''))}
-                  placeholder="0"
-                />
+                <span className="flex items-center gap-1">
+                  <span className="inline-flex rounded-md border border-line p-0.5" role="group" aria-label="Discount in">
+                    {(['amount', 'percent'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={discountMode === m}
+                        onClick={() => setDiscountMode(m)}
+                        className={`rounded px-1.5 text-xs font-medium ${discountMode === m ? 'bg-brand-600 text-white' : 'text-ink-muted hover:bg-ink/5'}`}
+                      >
+                        {m === 'amount' ? '₹' : '%'}
+                      </button>
+                    ))}
+                  </span>
+                  <Input
+                    // The cart renders twice (desktop panel + mobile drawer), so no shared id/htmlFor here.
+                    aria-label={discountMode === 'amount' ? 'Discount (₹)' : 'Discount (%)'}
+                    inputMode="decimal"
+                    className="h-8 w-24 text-right"
+                    value={discount}
+                    aria-invalid={discountInvalid || undefined}
+                    onChange={(e) => setDiscount(e.target.value.replace(/[^\d.]/g, ''))}
+                    placeholder="0"
+                  />
+                </span>
               ) : (
                 <span className="text-xs">Online only</span>
               )}
             </dd>
           </div>
+          {discountMode === 'percent' && discountValue > 0 && !discountInvalid && (
+            <div className="flex justify-end text-xs text-ink-muted">− {formatCurrency(discountValue)}</div>
+          )}
           {discountInvalid && <p className="text-xs text-red-600">The discount can't be more than the bill.</p>}
           <div className="flex justify-between text-ink-muted">
-            <dt>Tax</dt>
-            <dd>Calculated by server</dd>
+            <dt>GST added</dt>
+            <dd className="tabular">{taxValue ? formatCurrency(taxValue) : 'Included in prices'}</dd>
           </div>
           <div className="flex justify-between text-base font-semibold">
             <dt>{discountValue ? 'Total after discount' : 'Estimated total'}</dt>
@@ -709,7 +732,6 @@ export function PosPage() {
             ))}
           </div>
         )}
-        <BackendGap gap="G-9" title="POS discounts and tax rules are not supported by the server yet" className="mt-auto" />
       </section>
 
       <aside className="hidden w-[380px] shrink-0 border-l border-line bg-surface lg:block" aria-label="Cart">

@@ -1,5 +1,5 @@
 import { api } from '@/services/api';
-import type { DocumentFile, DocumentFiles, ShopCategories, ShopDocumentRecord, ShopOpenAction, ShopOpenStatus, ShopProfile, ShopQrResponse, StoreHour, VendorMe } from '@/types/api';
+import type { DocumentFile, DocumentFiles, MyContact, ShopAddress, ShopHoliday, ShopHolidays, ShopCategories, ShopDocumentRecord, ShopOpenAction, ShopOpenStatus, ShopProfile, ShopQrResponse, StoreHour, VendorMe } from '@/types/api';
 
 export const profileApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -52,6 +52,41 @@ export const profileApi = api.injectEndpoints({
       }),
       invalidatesTags: ['StoreHours', 'OpenStatus'],
     }),
+    getHolidays: build.query<ShopHolidays, void>({
+      query: () => '/vendor/dashboard/api/store/holidays/',
+      providesTags: ['Holidays'],
+    }),
+    addHoliday: build.mutation<ShopHoliday, Omit<ShopHoliday, 'id'>>({
+      query: (data) => ({ url: '/vendor/dashboard/api/store/holidays/', method: 'POST', data }),
+      invalidatesTags: ['Holidays', 'OpenStatus'],
+    }),
+    deleteHoliday: build.mutation<void, number>({
+      query: (id) => ({ url: `/vendor/dashboard/api/store/holidays/${id}/`, method: 'DELETE' }),
+      invalidatesTags: ['Holidays', 'OpenStatus'],
+    }),
+    getShopAddress: build.query<ShopAddress, void>({
+      query: () => '/vendor/dashboard/api/store/location/',
+      providesTags: ['ShopAddress'],
+    }),
+    updateShopAddress: build.mutation<ShopAddress, Partial<Omit<ShopAddress, 'can_edit'>>>({
+      query: (data) => ({ url: '/vendor/dashboard/api/store/location/', method: 'PATCH', data }),
+      invalidatesTags: ['ShopAddress', 'Me'],
+    }),
+    getMyContact: build.query<MyContact, void>({
+      query: () => '/vendor/dashboard/api/me/contact/',
+      providesTags: ['MyContact'],
+    }),
+    updateMyEmail: build.mutation<MyContact, string>({
+      query: (email) => ({ url: '/vendor/dashboard/api/me/contact/', method: 'PATCH', data: { email } }),
+      invalidatesTags: ['MyContact', 'Me'],
+    }),
+    sendPhoneCode: build.mutation<{ detail: string; phone_number: string }, string>({
+      query: (phone_number) => ({ url: '/vendor/dashboard/api/me/contact/phone/', method: 'POST', data: { phone_number } }),
+    }),
+    verifyPhoneCode: build.mutation<MyContact, { phone_number: string; otp: string }>({
+      query: (data) => ({ url: '/vendor/dashboard/api/me/contact/phone/verify/', method: 'POST', data }),
+      invalidatesTags: ['MyContact', 'Me'],
+    }),
     getStoreDocuments: build.query<ShopDocumentRecord | null, void>({
       query: () => '/vendor/dashboard/api/store/documents/',
       providesTags: ['Documents'],
@@ -88,4 +123,13 @@ export const {
   useUpdateStoreDocumentsMutation,
   useGetShopQrQuery,
   useCreateShopQrMutation,
+  useGetHolidaysQuery,
+  useAddHolidayMutation,
+  useDeleteHolidayMutation,
+  useGetShopAddressQuery,
+  useUpdateShopAddressMutation,
+  useGetMyContactQuery,
+  useUpdateMyEmailMutation,
+  useSendPhoneCodeMutation,
+  useVerifyPhoneCodeMutation,
 } = profileApi;
