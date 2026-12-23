@@ -179,6 +179,9 @@ export interface DashboardStats {
   /** null for team members: the wallet is the owner's. */
   wallet_balance: Decimal | null;
   pending_payout: Decimal | null;
+  /** Customer chat messages the shop hasn't read (absent on older servers). */
+  unread_messages?: number;
+  unread_conversations?: number;
 }
 
 export interface DashboardResponse {
@@ -858,6 +861,13 @@ export interface WalletBalanceBreakdown {
   pending_withdrawals: string;
   /** Always kept in the wallet (₹350): pays subscription charges, can't be withdrawn. Older servers omit it. */
   minimum_balance?: string;
+  /** Lifetime totals (server-computed; absent on older servers). */
+  total_added?: string;
+  total_earnings?: string;
+  total_withdrawn?: string;
+  total_subscription_charges?: string;
+  total_refunds?: string;
+  total_adjustments?: string;
 }
 
 export interface BankAccount {

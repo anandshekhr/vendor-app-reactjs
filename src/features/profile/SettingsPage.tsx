@@ -62,7 +62,7 @@ export function SettingsPage() {
             <Button variant="outline" leftIcon={<LogOut className="h-4 w-4" />} onClick={() => setConfirmLogout(true)}>
               Sign out of this device
             </Button>
-            <BackendGap gap="G-1" title="Signing out does not revoke tokens on the server yet" />
+            <p className="text-xs text-ink-muted">Signing out also revokes this device's session on the server.</p>
           </CardBody>
         </Card>
         <Card>

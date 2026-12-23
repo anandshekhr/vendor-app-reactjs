@@ -60,6 +60,10 @@ describe('wallet', () => {
     const user = userEvent.setup();
     renderApp('/wallet', { authenticated: true });
     expect(await screen.findByText('₹10,100.50')).toBeInTheDocument();
+    // Lifetime totals come from the server, with no "not provided" notice.
+    expect(await screen.findByText('Lifetime totals')).toBeInTheDocument();
+    for (const label of ['Money added', 'Earnings', 'Withdrawn', 'Subscription charges', 'Refunds', 'Adjustments']) expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.queryByText(/\[G-4\]/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Add money' }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText(/^Amount \(₹\)/), '5');
