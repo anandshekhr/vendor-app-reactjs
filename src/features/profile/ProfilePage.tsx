@@ -3,17 +3,17 @@ import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { FileCheck2, MapPin, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { FileCheck2, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Select, Skeleton, Switch, Textarea } from '@/components/ui';
 import { DELIVERY_MODE_LABEL } from '@/features/orders/DeliveryChoicePanel';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ErrorState } from '@/components/feedback/ErrorState';
-import { BackendGap } from '@/components/feedback/BackendGap';
 import { useToast } from '@/hooks/useToast';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import type { StoreHour } from '@/types/api';
 import { DAYS } from '@/features/employees/AvailabilityPage';
 import { CategoriesCard } from './CategoriesCard';
+import { ContactLocationCard, HolidaysCard, ServiceAreaCard } from './ShopSettingsCards';
 import { useGetMeQuery, useGetShopProfileQuery, useGetStoreHoursQuery, useUpdateShopProfileMutation, useUpdateStoreHoursMutation } from './api';
 
 const money = z.string().trim().refine((v) => /^\d+(\.\d{1,2})?$/.test(v), 'Enter a valid amount');
@@ -95,7 +95,7 @@ function StoreHoursEditor() {
 
 export function ProfilePage() {
   const toast = useToast();
-  const { businessType } = useCapabilities();
+  const { businessType, role } = useCapabilities();
   const shop = useGetShopProfileQuery();
   const me = useGetMeQuery();
   const [update, { isLoading }] = useUpdateShopProfileMutation();
@@ -168,7 +168,6 @@ export function ProfilePage() {
   if (shop.isLoading || !shop.data) return <Skeleton className="h-96 w-full" />;
   const e = formState.errors;
   const m = me.data;
-  const loc = m?.shop?.location;
 
   return (
     <>
@@ -270,6 +269,8 @@ export function ProfilePage() {
               <StoreHoursEditor />
             </CardBody>
           </Card>
+          <HolidaysCard canEdit={role !== 'staff'} />
+          {businessType !== 'service' && <ServiceAreaCard shop={shop.data} canEdit={role !== 'staff'} />}
         </div>
         <div className="space-y-5">
           <Card>
@@ -304,37 +305,12 @@ export function ProfilePage() {
               )}
             </CardBody>
           </Card>
-          <Card>
-            <CardHeader title="Contact & location" />
-            <CardBody className="space-y-2 text-sm">
-              <p>
-                <span className="text-ink-subtle">Phone:</span> {m?.user.phone_number || '—'}
-              </p>
-              <p>
-                <span className="text-ink-subtle">Email:</span> {m?.user.email || '—'}
-              </p>
-              <p>
-                <span className="text-ink-subtle">Category:</span> {m?.shop?.category_name || '—'}
-              </p>
-              <p className="flex gap-1">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-ink-subtle" /> {m?.shop?.address || 'No address on file'}
-              </p>
-              {loc?.latitude && loc?.longitude && (
-                <a className="text-brand-700 hover:underline" href={`https://www.google.com/maps?q=${loc.latitude},${loc.longitude}`} target="_blank" rel="noreferrer">
-                  View on map
-                </a>
-              )}
-              <BackendGap gap="S-3" title="Address, map pin, phone and email changes go through support">
-                The available address/location endpoints are not restricted to the shop owner, so the portal does not use them.
-              </BackendGap>
-            </CardBody>
-          </Card>
+          <ContactLocationCard category={m?.shop?.category_name} fallback={{ phone: m?.user.phone_number, email: m?.user.email, address: m?.shop?.address ?? undefined }} />
           <Link to="/profile/documents">
             <Button variant="outline" className="w-full" leftIcon={<FileCheck2 className="h-4 w-4" />}>
               Tax & verification documents
             </Button>
           </Link>
-          <BackendGap gap="G-2" title="Holidays, service area and delivery radius settings are not available yet" />
         </div>
       </div>
     </>

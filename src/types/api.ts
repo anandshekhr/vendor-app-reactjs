@@ -107,6 +107,9 @@ export interface ShopProfile {
   building_has_lift?: boolean | null;
   /** The shop's own charge for orders inside its building (0 = free); null = the platform's floor-based rate. */
   in_building_delivery_charge?: Decimal | null;
+  /** How far the shop delivers from its pin (km); null = the platform default. Missing on older servers. */
+  delivery_radius_km?: Decimal | null;
+  default_delivery_radius_km?: number;
   is_accepting_orders: boolean;
   /** Billing closed the shop for overdue subscription dues; it can't be reopened until they're paid. */
   paused_for_dues?: boolean;
@@ -1539,4 +1542,37 @@ export interface TeamPayload {
   limit: number;
   used: number;
   can_add: boolean;
+}
+
+/** A day or run of days the shop is closed (api-services store/holidays/). */
+export interface ShopHoliday {
+  id: number;
+  start_date: string;
+  end_date: string;
+  note: string;
+}
+
+export interface ShopHolidays {
+  results: ShopHoliday[];
+  max_days: number;
+}
+
+/** The shop's address and map pin (store/location/); only the owner may change it. */
+export interface ShopAddress {
+  address_line1?: string;
+  address_line2?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  pincode?: string;
+  latitude?: string | null;
+  longitude?: string | null;
+  can_edit: boolean;
+}
+
+/** The logged-in user's own contact details (me/contact/). */
+export interface MyContact {
+  phone_number: string;
+  email: string;
+  is_email_verified: boolean;
 }
