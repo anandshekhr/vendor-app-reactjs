@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ExternalLink, MapPin, MessageSquare, Printer, Truck } from 'lucide-react';
+import { ExternalLink, MapPin, MessageSquare, Printer, Store, Truck } from 'lucide-react';
 import { Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Field, Skeleton, Textarea } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StatusBadge } from '@/components/feedback/StatusBadge';
@@ -14,7 +14,7 @@ import { AssignPartnerDialog } from '@/features/delivery/AssignPartnerDialog';
 import { DeliveryProgress } from '@/features/delivery/DeliveryProgress';
 import { DeliveryStatusCard } from '@/features/delivery/DeliveryStatusCard';
 import { useGetOrderFullQuery, useGetOrderQuery, useOrderActionMutation } from './api';
-import { allowedActions, type ActionSpec } from './transitions';
+import { allowedActions, fulfilmentLabel, type ActionSpec } from './transitions';
 import { DeliveryByPicker, DeliveryChoicePanel } from './DeliveryChoicePanel';
 import type { DeliveryBy } from '@/types/api';
 import { SubscriptionBadge, SubscriptionOrderCard, actionableLine, isActionable } from './subscriptionOrder';
@@ -64,7 +64,10 @@ export function OrderDetailPage() {
   // Home deliveries carry `delivery_choice` (who delivers); null/absent for dine-in, POS and older servers.
   const choice = order.delivery_choice ?? null;
   const byShop = choice?.delivery_by === 'shop';
-  const actions = allowedActions(order.status, byShop);
+  // Dine-in, takeaway and pickup orders are handed over at the counter: no rider, no delivery steps.
+  const atShop = Boolean(order.fulfilment?.at_shop);
+  const orderType = fulfilmentLabel(order.fulfilment);
+  const actions = allowedActions(order.status, byShop, atShop);
   // Subscription orders are made at 10 PM; the shop acts on them from its opening time on the delivery date.
   const waiting = !isActionable(order.subscription);
   const v = orderView(order, full.data);
@@ -110,6 +113,11 @@ export function OrderDetailPage() {
           <span className="flex items-center gap-3">
             Order #{order.id} <StatusBadge status={order.status} />
             {order.subscription && <SubscriptionBadge sub={order.subscription} />}
+            {orderType && (
+              <Badge tone="purple">
+                <Store className="h-3 w-3" aria-hidden /> {orderType}
+              </Badge>
+            )}
           </span>
         }
         description={`Placed ${formatDateTime(order.created_at)}${order.external_id ? ` · Ref ${order.external_id}` : ''}${v.source === 'pos' ? ' · In-store POS sale' : ''}`}
@@ -220,6 +228,18 @@ export function OrderDetailPage() {
             )}
           </Card>
 
+          {atShop ? (
+            <Card>
+              <CardHeader title={orderType} />
+              <CardBody className="text-sm text-ink-muted">
+                {order.fulfilment?.type === 'dine_in'
+                  ? `Serve it${order.fulfilment.table_number ? ` at table ${order.fulfilment.table_number}` : ' at the table'}. `
+                  : 'The customer collects it at the counter. '}
+                No rider is sent: mark it <span className="font-medium text-ink">Handed over</span> once the customer has it
+                {order.is_paid ? '.' : ', after taking the payment.'}
+              </CardBody>
+            </Card>
+          ) : (
           <Card>
             <CardHeader
               title="Delivery"
@@ -240,6 +260,7 @@ export function OrderDetailPage() {
                 order.delivery.state !== 'not_requested' && <DeliveryStatusCard vendorOrderId={order.id} delivery={order.delivery} showMap />}
             </CardBody>
           </Card>
+          )}
 
           <Card>
             <CardHeader title="Timeline" />
@@ -301,7 +322,7 @@ export function OrderDetailPage() {
               </div>
               {order.delivered_at && (
                 <div className="flex items-center justify-between">
-                  <span className="text-ink-muted">Delivered</span>
+                  <span className="text-ink-muted">{atShop ? 'Handed over' : 'Delivered'}</span>
                   <span>{formatDateTime(order.delivered_at)}</span>
                 </div>
               )}
@@ -322,10 +343,14 @@ export function OrderDetailPage() {
         onConfirm={() => pending && run(pending, note.trim())}
         loading={actionState.isLoading}
         title={pending ? `${pending.label}?` : ''}
-        description={pending ? `Order #${order.id} will move to “${titleCase(pending.to)}”. The customer will see this change.` : undefined}
+        description={
+          pending?.action === 'mark_delivered' && atShop
+            ? `Order #${order.id} is complete once the customer has it.`
+            : pending ? `Order #${order.id} will move to “${titleCase(pending.to)}”. The customer will see this change.` : undefined
+        }
         tone={pending?.tone === 'danger' ? 'danger' : 'primary'}
         confirmLabel={pending?.label}
-        confirmDisabled={(Boolean(pending?.requiresNote) && note.trim().length < 3) || (askWho && !deliveryBy)}
+        confirmDisabled={(Boolean(pending?.requiresNote) && note.trim().length < 3) || (askWho && !deliveryBy) || (needsCash && !cashCollected)}
       >
         {askWho && choice && <DeliveryByPicker value={deliveryBy} onChange={setDeliveryBy} charge={choice.delivery_charge} />}
         {needsCash && (

@@ -13,6 +13,7 @@ import { useCapabilities } from '@/hooks/useCapabilities';
 import type { StoreHour } from '@/types/api';
 import { DAYS } from '@/features/employees/AvailabilityPage';
 import { CategoriesCard } from './CategoriesCard';
+import { OrderTypesCard } from './OrderTypesCard';
 import { ContactLocationCard, HolidaysCard, ServiceAreaCard } from './ShopSettingsCards';
 import { useGetMeQuery, useGetShopProfileQuery, useGetStoreHoursQuery, useUpdateShopProfileMutation, useUpdateStoreHoursMutation } from './api';
 
@@ -263,6 +264,7 @@ export function ProfilePage() {
             </form>
           </Card>
           <CategoriesCard />
+          {businessType !== 'service' && <OrderTypesCard shop={shop.data} canEdit={role !== 'staff'} />}
           <Card>
             <CardHeader title="Opening hours" description="Monday to Sunday" />
             <CardBody>

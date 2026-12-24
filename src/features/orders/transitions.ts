@@ -41,14 +41,33 @@ const ACTIONS: Record<VendorOrderStatus, ActionSpec | undefined> = {
 
 const SHOP_DELIVERY_ONLY: VendorOrderStatus[] = ['out-for-delivery', 'delivered'];
 
-/** Buttons for an order in `status`; `shopDelivers` adds out-for-delivery / delivered for the shop's own deliveries. */
-export function allowedActions(status: VendorOrderStatus, shopDelivers = false): ActionSpec[] {
+/** Dine-in, takeaway and pickup orders are handed over at the counter once ready: no rider, no delivery. */
+export const HAND_OVER: ActionSpec = { action: 'mark_delivered', to: 'delivered', label: 'Handed over', tone: 'primary', confirm: true };
+
+/**
+ * Buttons for an order in `status`; `shopDelivers` adds out-for-delivery / delivered for the shop's own deliveries.
+ * `atShop` (the order's `fulfilment.at_shop`): nothing goes out for delivery; once ready it is handed over.
+ */
+export function allowedActions(status: VendorOrderStatus, shopDelivers = false, atShop = false): ActionSpec[] {
+  if (atShop) {
+    const rest = (VENDOR_ORDER_TRANSITIONS[status] ?? [])
+      .filter((to) => !SHOP_DELIVERY_ONLY.includes(to))
+      .map((to) => ACTIONS[to])
+      .filter((a): a is ActionSpec => Boolean(a));
+    return status === 'ready-for-pickup' ? [HAND_OVER, ...rest] : rest;
+  }
   // A TheNearByShop rider has an out-for-delivery order; only the shop's own deliveries are the shop's to change.
   if (status === 'out-for-delivery' && !shopDelivers) return [];
   return (VENDOR_ORDER_TRANSITIONS[status] ?? [])
     .filter((to) => shopDelivers || !SHOP_DELIVERY_ONLY.includes(to))
     .map((to) => ACTIONS[to])
     .filter((a): a is ActionSpec => Boolean(a));
+}
+
+/** "Dine-in · Table 4", "Takeaway", "Store pickup"; '' for home delivery and POS sales. */
+export function fulfilmentLabel(f: { label: string; table_number?: string; at_shop: boolean } | null | undefined): string {
+  if (!f?.at_shop) return '';
+  return f.table_number ? `${f.label} · Table ${f.table_number}` : f.label;
 }
 
 export const ORDER_STATUS_TABS: { value: string; label: string }[] = [
