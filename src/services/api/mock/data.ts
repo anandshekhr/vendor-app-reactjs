@@ -195,8 +195,25 @@ export function createMockDb() {
       created_at: iso(i * 95 + 5),
       updated_at: iso(i * 60),
       items: lines,
+      fulfilment: pos ? null : { type: 'delivery' as const, label: 'Home delivery', table_number: '', at_shop: false },
     };
   });
+  // Placed from table 4's QR code: dine-in, ready, handed over at the counter (no rider, no delivery charge).
+  {
+    const ready = orders[4];
+    orders.push({
+      ...ready,
+      id: 1080,
+      order: 5080,
+      external_id: 'TNBS-5080',
+      customer_address: null,
+      shipping_amount: '0.00',
+      total_amount: Number(ready.item_total).toFixed(2),
+      invoice_token: crypto.randomUUID(),
+      items: ready.items?.map((l) => ({ ...l, id: l.id + 1000, order: 1080 })),
+      fulfilment: { type: 'dine_in', label: 'Dine-in', table_number: '4', at_shop: true },
+    });
+  }
   // A subscription order made at 10 PM last night for tomorrow; the shop can act on it from 7 AM tomorrow.
   {
     const p = products[0];
@@ -476,6 +493,10 @@ export function createMockDb() {
     is_accepting_orders: !billingOverdue, // billing closed it for overdue dues
     is_service_provider: mockType !== 'product',
     business_type: mockType,
+    offers_dine_in: null,
+    offers_takeaway: null,
+    offers_pickup: null,
+    fulfilment_defaults: { dine_in: false, takeaway: false, pickup: true },
   };
   const me: VendorMe = {
     id: 1,
@@ -767,6 +788,7 @@ export function createMockDb() {
       delivery_by: db.deliveryBy[o.id] ?? '',
       delivery_choice: db.deliveryChoice(o),
       subscription: o.subscription ?? null,
+      fulfilment: o.fulfilment ?? null,
       created_at: o.created_at,
     }),
     orderDetail: (o: VendorOrderFull) => ({
@@ -800,6 +822,7 @@ export function createMockDb() {
       delivery_by: db.deliveryBy[o.id] ?? '',
       delivery_choice: db.deliveryChoice(o),
       subscription: o.subscription ?? null,
+      fulfilment: o.fulfilment ?? null,
       history: history[o.id] ?? [{ id: o.id * 10, from_status: null, to_status: 'created', note: null, changed_by: null, created_at: o.created_at }],
     }),
     deliveryOverrides: {} as Record<number, DeliverySummary['state']>,
@@ -807,7 +830,7 @@ export function createMockDb() {
     deliveryBy: {} as Record<number, DeliveryBy>,
     /** Mirrors api-services orders/services/delivery_choice.summary. */
     deliveryChoice(o: VendorOrderFull): DeliveryChoice | null {
-      if (!o.order || o.source === 'pos') return null;
+      if (!o.order || o.source === 'pos' || o.fulfilment?.at_shop) return null;
       const mode = db.shop.delivery_mode ?? 'thenearbyshop';
       const accepted = o.status !== 'created' && o.status !== 'rejected';
       const by = db.deliveryBy[o.id] ?? (accepted ? 'thenearbyshop' : null);
@@ -827,7 +850,7 @@ export function createMockDb() {
     delivery(o: VendorOrderFull): DeliverySummary {
       if (db.deliveryBy[o.id] === 'shop') return { state: 'shop', platform_status: null, rider: null, can_retry: false, can_stop: false };
       const fulfilment = ['ready-for-pickup', 'out-for-delivery', 'delivered'].includes(o.status);
-      if (!o.order || !fulfilment) return { state: 'not_requested', platform_status: null, rider: null, can_retry: false, can_stop: false };
+      if (!o.order || !fulfilment || o.fulfilment?.at_shop) return { state: 'not_requested', platform_status: null, rider: null, can_retry: false, can_stop: false };
       const state = db.deliveryOverrides[o.id] ?? (o.status === 'delivered' ? 'delivered' : o.status === 'out-for-delivery' ? 'picked_up' : 'not_found');
       const rider = ['assigned', 'picked_up', 'delivered'].includes(state) ? { name: 'Ravi Kumar', phone: '9900000001', vehicle_type: 'bike' } : null;
       // While on the way, the rider's last position (a few hundred metres off) and a road ETA, like the server.
@@ -861,11 +884,15 @@ export function createMockDb() {
       }
       const to = ACTION_TO_STATUS[action];
       if (!to) return 'Unknown action.';
-      if (!(TRANSITIONS[o.status] ?? []).includes(to)) return `Cannot change vendor order from '${o.status}' to '${to}'.`;
+      // Like the server: an order collected at the shop never goes out for delivery; once ready it is handed over.
+      const atShop = Boolean(o.fulfilment?.at_shop);
+      const handover = atShop && o.status === 'ready-for-pickup' && to === 'delivered';
+      if (atShop && to === 'out-for-delivery') return 'This order is collected at the shop: mark it handed over once ready.';
+      if (!handover && !(TRANSITIONS[o.status] ?? []).includes(to)) return `Cannot change vendor order from '${o.status}' to '${to}'.`;
       if (o.subscription && Date.now() < new Date(o.subscription.actionable_from).getTime()) {
         return 'This is a subscription order. You can act on it from your opening time on the delivery date.';
       }
-      if ((to === 'out-for-delivery' || to === 'delivered') && db.deliveryBy[o.id] !== 'shop') {
+      if (!handover && (to === 'out-for-delivery' || to === 'delivered') && db.deliveryBy[o.id] !== 'shop') {
         return "TheNearByShop's delivery partner updates this order once they pick it up. To deliver it yourself, switch it to your own delivery first.";
       }
       if (to === 'delivered' && !o.is_paid) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deliveryStage } from '@/features/delivery/state';
-import { allowedActions } from './transitions';
+import { allowedActions, fulfilmentLabel } from './transitions';
 
 describe('order transitions (mirrors backend VENDOR_ORDER_TRANSITIONS)', () => {
   it('offers accept/reject/cancel for new orders', () => {
@@ -38,5 +38,19 @@ describe('delivery stage', () => {
   it('describes the shop delivering its own order', () => {
     expect(deliveryStage('out-for-delivery', 'online', true).description).toMatch(/Mark it delivered/);
     expect(deliveryStage('ready-for-pickup', 'online', true).description).toMatch(/out for delivery/);
+  });
+
+  it('hands over orders collected at the shop once ready, and never sends them out for delivery', () => {
+    expect(allowedActions('ready-for-pickup', false, true).map((a) => a.action)).toEqual(['mark_delivered', 'cancel']);
+    expect(allowedActions('ready-for-pickup', true, true).map((a) => a.action)).toEqual(['mark_delivered', 'cancel']);
+    expect(allowedActions('preparing', true, true).map((a) => a.action)).not.toContain('mark_out_for_delivery');
+    expect(allowedActions('ready-for-pickup', false, true)[0].label).toBe('Handed over');
+  });
+
+  it('labels orders collected at the shop, with the table', () => {
+    expect(fulfilmentLabel({ label: 'Dine-in', table_number: '4', at_shop: true })).toBe('Dine-in · Table 4');
+    expect(fulfilmentLabel({ label: 'Store pickup', table_number: '', at_shop: true })).toBe('Store pickup');
+    expect(fulfilmentLabel({ label: 'Home delivery', table_number: '', at_shop: false })).toBe('');
+    expect(fulfilmentLabel(null)).toBe('');
   });
 });
