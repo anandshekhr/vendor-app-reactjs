@@ -6,7 +6,7 @@ test('hybrid vendor: products and services in one portal', async ({ page }) => {
   await openNav(page);
   const nav = page.getByRole('navigation', { name: 'Main navigation' }).last();
   for (const name of ['Point of Sale', 'Products', 'Bookings', 'Employees']) {
-    await expect(nav.getByRole('link', { name })).toBeVisible();
+    await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
   }
   expect(errors).toEqual([]);
 });
@@ -33,6 +33,7 @@ test('categories: adding a service category makes a product shop hybrid', async 
 test('self-registration: a hybrid application needs a product and a service category, then hours & staff', async ({ page }) => {
   await page.goto('/login');
   await page.getByRole('link', { name: 'Register your business' }).click();
+  await page.getByRole('button', { name: 'Register your shop' }).first().click();
   await page.getByLabel('Mobile number').fill('9812345679');
   await page.getByRole('button', { name: 'Send OTP' }).click();
   await page.getByLabel('OTP').fill('1234');
@@ -54,7 +55,8 @@ test('self-registration: a hybrid application needs a product and a service cate
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByLabel('Shop address')).toBeVisible();
   // Hybrid applications get both extra steps.
-  await expect(page.getByText('Hours & staff').first()).toBeVisible();
+  await expect(page.getByText('Hours & photos').first()).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Onboarding progress' }).getByText(/Staff$/)).toBeVisible();
   await expect(page.getByText('Starter products').first()).toBeVisible();
 });
 
@@ -236,7 +238,9 @@ test('wallet: add money', async ({ page }) => {
   await page.getByRole('button', { name: 'Add money' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: '₹1,000.00' }).click();
-  await dialog.getByRole('button', { name: 'Pay ₹1,000.00' }).click();
+  // ₹1,000 + ₹20 gateway charges + ₹3.60 GST on them.
+  await expect(dialog.getByLabel('Payment summary')).toContainText('₹1,023.60');
+  await dialog.getByRole('button', { name: 'Pay ₹1,023.60' }).click();
   await expect(page.getByText('₹1,000.00 added to your wallet')).toBeVisible();
   await expect(page.getByText('₹11,100.50')).toBeVisible();
   expect(errors).toEqual([]);
@@ -319,4 +323,73 @@ test('barcode fields: a camera scan button on the product form and the product, 
     await expect(page.getByRole('button', { name: 'Scan a barcode to search' })).toBeVisible();
   }
   expect(errors).toEqual([]);
+});
+
+test('delivery choice: ask on each order, deliver it yourself and collect the cash', async ({ page }) => {
+  await login(page);
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: /Business profile|Profile/ }).first().click();
+  await page.getByLabel('Who delivers your orders').selectOption('ask');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByText('Business profile saved')).toBeVisible();
+
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: /^Orders/ }).first().click();
+  await page.getByText('#1099').first().click();
+  await expect(page.getByTestId('delivery-choice')).toContainText('You choose who delivers when you accept');
+
+  await page.getByRole('button', { name: 'Accept order' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Accept order' })).toBeDisabled();
+  await dialog.getByRole('radio', { name: /Your own delivery/ }).check();
+  await dialog.getByRole('button', { name: 'Accept order' }).click();
+  await expect(page.getByTestId('delivery-choice')).toContainText('Delivered by Your own delivery');
+  await expect(page.getByText(/delivery charge to you/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Start preparing' }).click();
+  await page.getByRole('button', { name: 'Out for delivery' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Out for delivery' }).click();
+  await page.getByRole('button', { name: 'Mark delivered' }).click();
+  const done = page.getByRole('dialog');
+  await done.getByRole('checkbox').check();
+  await done.getByRole('button', { name: 'Mark delivered' }).click();
+  await expect(page.getByRole('heading', { name: /Order #1099/ })).toContainText(/Delivered/i);
+  await expect(page.getByText('Paid', { exact: true })).toBeVisible();
+});
+
+test('delivery choice: take over an order no rider was found for, then hand it back', async ({ page }) => {
+  await login(page);
+  await page.goto('/orders/1096'); // ready for pickup, no rider found
+  await page.getByRole('button', { name: 'Deliver it myself' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Deliver it myself' }).click();
+  await expect(page.getByTestId('delivery-choice')).toContainText('Delivered by Your own delivery');
+  await expect(page.getByRole('button', { name: 'Out for delivery' })).toBeVisible();
+  await page.getByRole('button', { name: 'Hand to TheNearByShop' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Hand to TheNearByShop' }).click();
+  await expect(page.getByTestId('delivery-choice')).toContainText('TheNearByShop delivery partner');
+  await expect(page.getByRole('button', { name: 'Out for delivery' })).toHaveCount(0);
+});
+
+test('business profile: the shop building, floor, lift and its own in-building charge are saved', async ({ page }) => {
+  await login(page);
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: /Business profile|Profile/ }).first().click();
+  const box = page.getByTestId('in-building');
+  await box.getByLabel('Building / society name').fill('Green Heights Tower B');
+  await box.getByLabel("Your shop's floor").fill('abc');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(box.getByText('Floor number (0 = ground, -1 = basement)')).toBeVisible();
+  await box.getByLabel("Your shop's floor").fill('1');
+  await box.getByLabel('Lift in the building').selectOption('no');
+  await box.getByLabel('Your charge inside the building (₹)').fill('15');
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByText('Business profile saved')).toBeVisible();
+  // Leave and come back (the mock API keeps its data until a full reload).
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: /^Orders/ }).first().click();
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: /Business profile|Profile/ }).first().click();
+  await expect(page.getByTestId('in-building').getByLabel('Building / society name')).toHaveValue('Green Heights Tower B');
+  await expect(page.getByTestId('in-building').getByLabel('Lift in the building')).toHaveValue('no');
+  await expect(page.getByTestId('in-building').getByLabel('Your charge inside the building (₹)')).toHaveValue('15');
 });

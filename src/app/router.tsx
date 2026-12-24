@@ -28,6 +28,7 @@ const ScannerPage = page(() => import('@/features/scanner/ScannerPage'), 'Scanne
 const PosPage = page(() => import('@/features/pos/PosPage'), 'PosPage');
 const PosSalesPage = page(() => import('@/features/pos/PosSalesPage'), 'PosSalesPage');
 const PosSaleDetailPage = page(() => import('@/features/pos/PosSaleDetailPage'), 'PosSaleDetailPage');
+const PosTabsPage = page(() => import('@/features/pos/PosTabsPage'), 'PosTabsPage');
 const SubscriptionsPage = page(() => import('@/features/subscriptions/SubscriptionsPage'), 'SubscriptionsPage');
 const CustomersPage = page(() => import('@/features/customers/CustomersPage'), 'CustomersPage');
 const CustomerDetailPage = page(() => import('@/features/customers/CustomerDetailPage'), 'CustomerDetailPage');
@@ -56,6 +57,9 @@ const NotificationsPage = page(() => import('@/features/notifications/Notificati
 const BillingPage = page(() => import('@/features/billing/BillingPage'), 'BillingPage');
 const HelpPage = page(() => import('@/features/help/HelpPage'), 'HelpPage');
 const ReportsPage = page(() => import('@/features/reports/ReportsPage'), 'ReportsPage');
+const TeamPage = page(() => import('@/features/team/TeamPage'), 'TeamPage');
+const DigitalProductsPage = page(() => import('@/features/digital/DigitalProductsPage'), 'DigitalProductsPage');
+const DigitalProductFormPage = page(() => import('@/features/digital/DigitalProductFormPage'), 'DigitalProductFormPage');
 
 const gated = (capability: Capability, element: ReactNode) => <RequireCapability capability={capability}>{element}</RequireCapability>;
 const publicPage = (element: ReactNode) => <Suspense fallback={<FullPageSpinner />}>{element}</Suspense>;
@@ -90,6 +94,9 @@ export const routes: RouteObject[] = [
       { path: 'products/new', element: gated('products', <ProductFormPage />) },
       { path: 'products/catalog', element: gated('products', <CatalogImportPage />) },
       { path: 'products/:id', element: gated('products', <ProductFormPage />) },
+      { path: 'digital-products', element: gated('digital', <DigitalProductsPage />) },
+      { path: 'digital-products/new', element: gated('digital', <DigitalProductFormPage />) },
+      { path: 'digital-products/:id', element: gated('digital', <DigitalProductFormPage />) },
       { path: 'inventory', element: gated('inventory', <InventoryPage />) },
       { path: 'inventory/movements', element: gated('inventory', <MovementsPage />) },
       { path: 'inventory/low-stock', element: gated('inventory', <LowStockPage />) },
@@ -97,6 +104,7 @@ export const routes: RouteObject[] = [
       { path: 'pos', element: gated('pos', <PosPage />) },
       { path: 'pos/sales', element: gated('pos', <PosSalesPage />) },
       { path: 'pos/sales/:id', element: gated('pos', <PosSaleDetailPage />) },
+      { path: 'pos/tabs', element: gated('pos', <PosTabsPage />) },
 
       { path: 'services', element: gated('services', <ServicesPage />) },
       { path: 'services/new', element: gated('services', <ServiceFormPage />) },
@@ -106,7 +114,7 @@ export const routes: RouteObject[] = [
       { path: 'employees', element: gated('employees', <EmployeesPage />) },
       { path: 'availability', element: gated('availability', <AvailabilityPage />) },
 
-      { path: 'subscriptions', element: gated('orders', <SubscriptionsPage />) },
+      { path: 'subscriptions', element: gated('subscriptions', <SubscriptionsPage />) },
       { path: 'customers', element: gated('customers', <CustomersPage />) },
       { path: 'customers/:key', element: gated('customers', <CustomerDetailPage />) },
       { path: 'chat', element: gated('chat', <ChatPage />) },
@@ -118,11 +126,12 @@ export const routes: RouteObject[] = [
       { path: 'wallet/withdrawals/:id', element: gated('wallet', <WithdrawalDetailPage />) },
       { path: 'bank-accounts', element: gated('wallet', <BankAccountsPage />) },
 
-      { path: 'profile', element: <ProfilePage /> },
-      { path: 'profile/business', element: <ProfilePage /> },
-      { path: 'profile/documents', element: <DocumentsPage /> },
+      { path: 'profile', element: gated('profile', <ProfilePage />) },
+      { path: 'profile/business', element: gated('profile', <ProfilePage />) },
+      { path: 'profile/documents', element: gated('documents', <DocumentsPage />) },
       { path: 'profile/qr', element: <QrPage /> },
-      { path: 'billing', element: gated('wallet', <BillingPage />) },
+      { path: 'billing', element: gated('billing', <BillingPage />) },
+      { path: 'team', element: gated('team', <TeamPage />) },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'settings/printer', element: <PrinterSettingsPage /> },
       { path: 'notifications', element: <NotificationsPage /> },

@@ -4,11 +4,12 @@
  * bundled into the request path unless explicitly enabled.
  *
  * Switch business type with: localStorage.setItem('tnbs.mock.type', 'service' | 'hybrid'); then reload.
+ * Sign in as a team member with: localStorage.setItem('tnbs.mock.role', 'manager' | 'staff'); then reload.
  */
 import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import { installMockAdapter } from '../client';
 import { MOCK_RAZORPAY_KEY } from '../../payments/razorpay';
-import type { ApplicantApplication, ProductSubscriptionRow } from '@/types/api';
+import type { ApplicantApplication, ProductSubscriptionRow, TeamArea, TeamMember, TeamRole } from '@/types/api';
 import { createMockDb, type MockDb } from './data';
 
 type Handler = (ctx: { params: Record<string, string>; query: URLSearchParams; body: any; db: MockDb; headers: Record<string, string> }) => [number, unknown];
@@ -50,6 +51,67 @@ on('POST', '/api/v2/notifications/device/deactivate/', () => [200, { success: tr
 
 // ─── Vendor ───
 on('GET', '/api/v2/vendors/me/', ({ db }) => [200, db.me]);
+
+// ─── Team (mirrors vendor_dashboard/api/team.py) ───
+const TEAM_AREAS: TeamArea[] = ['dashboard', 'orders', 'pos', 'bookings', 'printing', 'chat', 'notifications', 'catalogue', 'inventory', 'services', 'customers', 'reports', 'coupons', 'rewards', 'store_settings', 'billing', 'wallet', 'team', 'documents'];
+const OWNER_ONLY_AREAS: TeamArea[] = ['billing', 'wallet', 'team', 'documents'];
+const STAFF_AREAS: TeamArea[] = ['dashboard', 'orders', 'pos', 'bookings', 'printing', 'chat', 'notifications'];
+function mockRole(): TeamRole {
+  try {
+    const r = localStorage.getItem('tnbs.mock.role');
+    return r === 'manager' || r === 'staff' ? r : 'owner';
+  } catch {
+    return 'owner';
+  }
+}
+const ROLE_LABEL: Record<TeamRole, string> = { owner: 'Owner', manager: 'Manager', staff: 'Staff' };
+const TEAM_LIMIT = 3;
+const team: TeamMember[] = [
+  { id: 1, name: 'Asha Verma', phone: '+919811111111', role: 'manager', role_label: 'Manager', is_active: true, last_seen_at: new Date(Date.now() - 3600_000).toISOString(), created_at: '2026-11-02T10:00:00Z' },
+  { id: 2, name: 'Ravi Kumar', phone: '+919822222222', role: 'staff', role_label: 'Staff', is_active: true, last_seen_at: null, created_at: '2026-11-20T10:00:00Z' },
+];
+const teamPayload = () => {
+  const used = team.length; // paused members keep their seat, as on the API
+  return { members: team, limit: TEAM_LIMIT, used, can_add: used < TEAM_LIMIT };
+};
+const ownerOnly: [number, unknown] = [403, { detail: "Your role can't use this. Ask the shop owner." }];
+on('GET', '/vendor/dashboard/api/me/', ({ db }) => {
+  const role = mockRole();
+  const areas = role === 'owner' ? TEAM_AREAS : role === 'manager' ? TEAM_AREAS.filter((a) => !OWNER_ONLY_AREAS.includes(a)) : STAFF_AREAS;
+  return [200, { role, role_label: ROLE_LABEL[role], name: role === 'owner' ? db.me.business_name : 'Asha Verma', phone: '+919876543210', vendor_id: 1, shop_id: 1, shop_name: 'Shop', areas }];
+});
+on('GET', '/vendor/dashboard/api/team/', () => (mockRole() === 'owner' ? [200, teamPayload()] : ownerOnly));
+on('POST', '/vendor/dashboard/api/team/', ({ body }) => {
+  if (mockRole() !== 'owner') return ownerOnly;
+  const digits = String(body?.phone ?? '').replace(/\D/g, '').slice(-10);
+  if (!/^[6-9]\d{9}$/.test(digits)) return [400, { phone: 'Enter a 10-digit Indian mobile number.' }];
+  if (digits === '9876543210') return [400, { phone: "That's your own number: you are already the owner." }];
+  if (team.some((m) => m.phone.endsWith(digits))) return [400, { phone: 'This number is already in your team.' }];
+  if (!teamPayload().can_add) return [400, { detail: `Your plan allows ${TEAM_LIMIT} team members.`, code: 'team_limit' }];
+  const role = body?.role === 'manager' ? 'manager' : 'staff';
+  const member: TeamMember = { id: Math.max(0, ...team.map((m) => m.id)) + 1, name: String(body?.name ?? '').trim(), phone: `+91${digits}`, role, role_label: ROLE_LABEL[role], is_active: true, last_seen_at: null, created_at: new Date().toISOString() };
+  team.push(member);
+  return [201, member];
+});
+on('PATCH', '/vendor/dashboard/api/team/:id/', ({ params, body }) => {
+  if (mockRole() !== 'owner') return ownerOnly;
+  const m = team.find((x) => x.id === Number(params.id));
+  if (!m) return [404, { detail: 'Not found.' }];
+  if (typeof body?.name === 'string') m.name = body.name;
+  if (body?.role === 'manager' || body?.role === 'staff') {
+    m.role = body.role;
+    m.role_label = ROLE_LABEL[m.role];
+  }
+  if (typeof body?.is_active === 'boolean') m.is_active = body.is_active;
+  return [200, m];
+});
+on('DELETE', '/vendor/dashboard/api/team/:id/', ({ params }) => {
+  if (mockRole() !== 'owner') return ownerOnly;
+  const i = team.findIndex((x) => x.id === Number(params.id));
+  if (i < 0) return [404, { detail: 'Not found.' }];
+  team.splice(i, 1);
+  return [204, null];
+});
 on('GET', '/vendor/dashboard/api/store/profile/', ({ db }) => {
   db.shopCategories(); // keeps business_type/categories on the profile in step
   return [200, { ...db.shop, paused_for_dues: db.billingPaused() }];
@@ -89,6 +151,44 @@ on('GET', '/vendor/dashboard/api/notifications/', ({ db, query }) => {
   const byType: Record<string, number> = {};
   unread.forEach((n) => (byType[n.type] = (byType[n.type] ?? 0) + 1));
   return [200, { ...paginate(rows, query, 20), unread_count: unread.length, unread_by_type: byType }];
+});
+// Per-person notification settings (vendor_dashboard/api/notifications.py NotificationSettingsView).
+const NOTIFICATION_TYPES: [string, string, string][] = [
+  ['new_order', 'New order', 'Orders placed by customers'],
+  ['new_booking', 'New booking', 'Service bookings'],
+  ['billing', 'Subscription & billing', 'Subscription charges, unpaid dues, shop paused or reopened'],
+  ['withdrawal', 'Withdrawal', 'Withdrawals paid or rejected'],
+  ['stock', 'Stock', 'Stock alerts'],
+  ['account', 'Account', 'Account, team and digital product updates'],
+];
+const ROLE_NOTIFY: Record<string, string[]> = { manager: ['new_order', 'new_booking', 'stock'], staff: ['new_order', 'new_booking'] };
+type NotificationPrefs = { language: string; muted: Set<string> };
+const prefsOf = new WeakMap<object, NotificationPrefs>();
+const notificationPrefs = (db: object) => {
+  if (!prefsOf.has(db)) prefsOf.set(db, { language: 'en', muted: new Set() });
+  return prefsOf.get(db)!;
+};
+const notificationSettingsPayload = (db: object) => {
+  const notificationSettings = notificationPrefs(db);
+  const allowed = ROLE_NOTIFY[mockRole()];
+  return {
+    language: notificationSettings.language,
+    languages: [
+      { code: 'en', label: 'English' },
+      { code: 'hi', label: 'हिन्दी (Hindi)' },
+    ],
+    types: NOTIFICATION_TYPES.filter(([t]) => !allowed || allowed.includes(t)).map(([type, label, hint]) => ({ type, label, hint, push: !notificationSettings.muted.has(type) })),
+  };
+};
+on('GET', '/vendor/dashboard/api/notifications/settings/', ({ db }) => [200, notificationSettingsPayload(db)]);
+on('PATCH', '/vendor/dashboard/api/notifications/settings/', ({ db, body }) => {
+  const notificationSettings = notificationPrefs(db);
+  const types = notificationSettingsPayload(db).types.map((t) => t.type);
+  if (body.language !== undefined && !['en', 'hi'].includes(body.language)) return [400, { language: ['Choose English or Hindi.'] }];
+  if (body.push && Object.entries(body.push).some(([k, v]) => !types.includes(k) || typeof v !== 'boolean')) return [400, { push: [`Give true or false for any of: ${types.join(', ')}.`] }];
+  if (body.language) notificationSettings.language = body.language;
+  for (const [k, on] of Object.entries(body.push ?? {})) (on ? notificationSettings.muted.delete(k) : notificationSettings.muted.add(k));
+  return [200, notificationSettingsPayload(db)];
 });
 on('POST', '/vendor/dashboard/api/notifications/read-all/', ({ db }) => {
   const n = db.serverNotifications.filter((x) => !x.is_read);
@@ -138,6 +238,65 @@ on('PATCH', '/vendor/dashboard/api/store/profile/', ({ db, body }) => {
   return [200, { ...db.shop, paused_for_dues: db.billingPaused() }];
 });
 on('GET', '/vendor/dashboard/api/store/hours/', ({ db }) => [200, db.hours]);
+
+// ─── Holidays, shop address, own contact details (vendor_dashboard/api/shop_settings.py) ───
+const holidays: { id: number; start_date: string; end_date: string; note: string }[] = [];
+let holidaySeq = 1;
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+on('GET', '/vendor/dashboard/api/store/holidays/', () => [200, { results: holidays.filter((h) => h.end_date >= todayIso()), max_days: 60 }]);
+on('POST', '/vendor/dashboard/api/store/holidays/', ({ body }) => {
+  if (mockRole() === 'staff') return [403, { detail: 'You do not have permission to perform this action.' }];
+  const start = String(body?.start_date ?? '');
+  const end = String(body?.end_date || start);
+  if (!start || start < todayIso()) return [400, { start_date: ['Choose today or a later date.'] }];
+  if (end < start) return [400, { end_date: ['The last day must be on or after the first.'] }];
+  if (holidays.some((h) => h.start_date <= end && h.end_date >= start)) return [400, { start_date: ['These dates overlap a holiday you already added.'] }];
+  const row = { id: holidaySeq++, start_date: start, end_date: end, note: String(body?.note ?? '').trim() };
+  holidays.push(row);
+  holidays.sort((a, b) => a.start_date.localeCompare(b.start_date));
+  return [201, row];
+});
+on('DELETE', '/vendor/dashboard/api/store/holidays/:id/', ({ params }) => {
+  const i = holidays.findIndex((h) => h.id === Number(params.id));
+  if (i < 0) return [404, { detail: 'Holiday not found.' }];
+  holidays.splice(i, 1);
+  return [204, null];
+});
+const shopAddress = { address_line1: '12 MG Road', address_line2: '', city: 'Bengaluru', state: 'Karnataka', country: 'India', pincode: '560001', latitude: '12.975000', longitude: '77.605000' };
+on('GET', '/vendor/dashboard/api/store/location/', () => [200, { ...shopAddress, can_edit: mockRole() === 'owner' }]);
+on('PATCH', '/vendor/dashboard/api/store/location/', ({ db, body }) => {
+  if (mockRole() !== 'owner') return [403, { detail: 'Only the shop owner can change the address.' }];
+  if (body?.pincode !== undefined && !/^\d{6}$/.test(String(body.pincode))) return [400, { pincode: ['Enter a 6-digit PIN code.'] }];
+  Object.assign(shopAddress, body);
+  if (db.me.shop) db.me.shop.address = [shopAddress.address_line1, shopAddress.city, shopAddress.state, shopAddress.pincode].filter(Boolean).join(', ');
+  return [200, { ...shopAddress, can_edit: true }];
+});
+const contact = (db: MockDb) => ({ phone_number: `+91${db.me.user.phone_number.slice(-10)}`, email: db.me.user.email, is_email_verified: false });
+on('GET', '/vendor/dashboard/api/me/contact/', ({ db }) => [200, contact(db)]);
+on('PATCH', '/vendor/dashboard/api/me/contact/', ({ db, body }) => {
+  const email = String(body?.email ?? '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return [400, { email: ['Enter a valid email address.'] }];
+  db.me.user.email = email;
+  return [200, contact(db)];
+});
+const pendingPhone = new Map<string, string>();
+on('POST', '/vendor/dashboard/api/me/contact/phone/', ({ db, body }) => {
+  const digits = String(body?.phone_number ?? '').replace(/\D/g, '').slice(-10);
+  if (!/^[6-9]\d{9}$/.test(digits)) return [400, { phone_number: ['Enter a 10-digit mobile number.'] }];
+  if (digits === db.me.user.phone_number.slice(-10)) return [400, { phone_number: ['This is already your number.'] }];
+  pendingPhone.set(digits, '123456'); // mock code
+  return [200, { detail: 'We sent a code to the new number.', phone_number: `+91${digits}` }];
+});
+on('POST', '/vendor/dashboard/api/me/contact/phone/verify/', ({ db, body }) => {
+  const digits = String(body?.phone_number ?? '').replace(/\D/g, '').slice(-10);
+  if (pendingPhone.get(digits) !== String(body?.otp ?? '')) return [400, { otp: ['Invalid or expired code. Please try again.'] }];
+  pendingPhone.delete(digits);
+  db.me.user.phone_number = digits;
+  return [200, contact(db)];
+});
 on('PUT', '/vendor/dashboard/api/store/hours/', ({ db, body }) => {
   db.hours = (body as any[]).map((r) => ({ day_of_week: r.day, opening_time: r.opening_time, closing_time: r.closing_time, is_open: r.is_open }));
   return [200, db.hours];
@@ -321,10 +480,19 @@ on('GET', '/vendor/dashboard/api/orders/:id/', ({ db, params }) => {
 on('POST', '/vendor/dashboard/api/orders/:id/action/', ({ db, params, body }) => {
   const o = db.orders.find((x) => x.id === Number(params.id));
   if (!o) return [404, { detail: 'Not found.' }];
-  const result = db.applyOrderAction(o, body.action, body.note, Boolean(body.cash_collected));
+  const result = db.applyOrderAction(o, body.action, body.note, { delivery_by: body.delivery_by, cash_collected: body.cash_collected });
   return result ? [400, { action: result }] : [200, db.orderDetail(o)];
 });
-on('GET', '/api/v2/vendors/orders/', ({ db, query }) => [200, paginate(query.get('source') ? db.orders.filter((o) => o.source === query.get('source')) : db.orders, query)]);
+on('GET', '/api/v2/vendors/orders/', ({ db, query }) => {
+  const rows = query.get('source') ? db.orders.filter((o) => o.source === query.get('source')) : db.orders;
+  // Like the API: per-row counts are annotated, the items themselves are not listed.
+  const counted = rows.map(({ items, ...o }) => ({
+    ...o,
+    item_count: (items ?? []).reduce((n, i) => n + i.quantity, 0),
+    product_count: (items ?? []).length,
+  }));
+  return [200, paginate(counted, query)];
+});
 on('GET', '/api/v2/vendors/orders/:id/', ({ db, params }) => {
   const o = db.orders.find((x) => x.id === Number(params.id));
   return o ? [200, o] : [404, { detail: 'Not found.' }];
@@ -421,13 +589,52 @@ on('GET', '/api/v2/vendors/pos/lookup/', ({ db, query }) => {
   return [200, db.products.filter((p) => p.is_active && p.name.toLowerCase().includes(q)).slice(0, 20).map(db.posProduct)];
 });
 on('POST', '/api/v2/vendors/pos/checkout/', ({ db, body, headers }) => db.posCheckout(body, headers['idempotency-key']));
+on('POST', '/api/v2/vendors/pos/orders/:id/refund/', ({ db, params, body, headers }) => db.posRefund(Number(params.id), body, headers['idempotency-key']));
 on('POST', '/api/v2/vendors/pos/orders/:id/payment/', ({ db, params }) => db.confirmPosPayment(Number(params.id)));
+on('GET', '/api/v2/vendors/pos/tabs/', ({ db, query }) => db.listPosTabs(query.get('status') || 'open'));
+on('POST', '/api/v2/vendors/pos/tabs/', ({ db, body }) => db.openPosTab(body));
+on('GET', '/api/v2/vendors/pos/tabs/:id/', ({ db, params }) => db.posTab(Number(params.id)));
+on('POST', '/api/v2/vendors/pos/tabs/:id/settle/', ({ db, params, body }) => db.settlePosTab(Number(params.id), body));
+on('POST', '/api/v2/vendors/pos/tabs/:id/cancel/', ({ db, params }) => db.cancelPosTab(Number(params.id)));
 
 // ─── Services / bookings / employees ───
-on('GET', '/vendor/dashboard/api/services/', ({ db, query }) => [200, paginate(db.shopServices.map((s) => ({ ...s, service_name: db.catalogName(s.service) })), query)]);
+on('GET', '/vendor/dashboard/api/services/', ({ db, query }) =>
+  [200, paginate(db.shopServices.map((s) => ({ ...s, service_name: s.custom_name || db.catalogName(s.service), catalogue_name: db.catalogName(s.service) })), query)],
+);
+// Like the server: the shop's own name/description, catalogue text alongside, and gallery photos.
+const serviceDetail = (db: MockDb, s: any) => {
+  const c = db.catalog.find((x: { id: string }) => x.id === s.service);
+  return { custom_name: '', custom_description: '', images: [], ...s, catalogue_name: c?.name ?? '', catalogue_description: c?.description ?? '' };
+};
 on('GET', '/vendor/dashboard/api/services/:id/', ({ db, params }) => {
   const s = db.shopServices.find((x) => x.id === Number(params.id));
-  return s ? [200, s] : [404, { detail: 'Not found.' }];
+  return s ? [200, serviceDetail(db, s)] : [404, { detail: 'Not found.' }];
+});
+on('PATCH', '/vendor/dashboard/api/services/:id/', ({ db, params, body }) => {
+  const s = db.shopServices.find((x) => x.id === Number(params.id));
+  if (!s) return [404, { detail: 'Not found.' }];
+  const data = body instanceof FormData ? Object.fromEntries([...body.entries()].filter(([k]) => k !== 'cover_image')) : body;
+  for (const k of ['custom_name', 'custom_description'] as const) if (typeof data[k] === 'string') data[k] = data[k].trim();
+  if ((data.custom_name ?? '').length > 120) return [400, { custom_name: ['Ensure this field has no more than 120 characters.'] }];
+  Object.assign(s, data);
+  return [200, serviceDetail(db, s)];
+});
+on('POST', '/vendor/dashboard/api/services/:id/images/', ({ db, params, body }) => {
+  const s = db.shopServices.find((x) => x.id === Number(params.id));
+  if (!s) return [404, { detail: 'Not found.' }];
+  if (mockRole() === 'staff') return [403, { detail: 'Your role cannot do this.' }];
+  s.images ??= [];
+  if (s.images.length >= 8) return [400, { image: ['A service can have at most 8 photos.'] }];
+  if (!(body instanceof FormData) || !body.get('image')) return [400, { image: ['Choose a photo.'] }];
+  const img = { id: Date.now() + s.images.length, url: `https://placehold.co/600x400?text=Photo+${s.images.length + 1}` };
+  s.images.push(img);
+  return [201, img];
+});
+on('DELETE', '/vendor/dashboard/api/services/:id/images/:imageId/', ({ db, params }) => {
+  const s = db.shopServices.find((x) => x.id === Number(params.id));
+  const before = s?.images?.length ?? 0;
+  if (s?.images) s.images = s.images.filter((i: { id: number }) => i.id !== Number(params.imageId));
+  return s && s.images.length < before ? [204, null] : [404, { detail: 'Not found.' }];
 });
 on('POST', '/vendor/dashboard/api/services/', ({ db, body }) => {
   const s = { id: db.shopServices.length + 1, cover_image: null, created_at: new Date().toISOString(), ...body };
@@ -467,16 +674,41 @@ on('POST', '/api/v2/shops/providers/:id/availability/', ({ db, params, body }) =
 // ─── Wallet ───
 on('GET', '/vendor/dashboard/api/wallet/', ({ db }) => [200, { wallet: { id: 1, balance: db.balance.toFixed(2) }, pending_payout: db.pendingWithdrawals().toFixed(2), transactions: db.transactions }]);
 // Like the server: ₹350 always stays in the wallet and can't be withdrawn.
-on('GET', '/api/v2/vendors/wallet/balance/', ({ db }) => [200, { balance: db.balance.toFixed(2), available_balance: db.withdrawable().toFixed(2), pending_withdrawals: db.pendingWithdrawals().toFixed(2), minimum_balance: '350.00' }]);
-// Mirrors wallet/recharge.py (start_recharge / complete_recharge). The mock has no Razorpay: its key tells the portal to skip the checkout.
+on('GET', '/api/v2/vendors/wallet/balance/', ({ db }) => {
+  // Lifetime totals like wallet/totals.py: recharges, other credits, completed withdrawals, refunds.
+  const sum = (rows: { amount: string | number }[]) => rows.reduce((n, r) => n + Number(r.amount), 0).toFixed(2);
+  const credits = db.transactions.filter((t) => t.transaction_type === 'credit');
+  const isRecharge = (t: { description: string }) => /recharge/i.test(t.description);
+  const isRefund = (t: { description: string }) => /^refund/i.test(t.description);
+  return [200, {
+    balance: db.balance.toFixed(2), available_balance: db.withdrawable().toFixed(2), pending_withdrawals: db.pendingWithdrawals().toFixed(2), minimum_balance: '350.00',
+    total_added: sum(credits.filter(isRecharge)), total_earnings: sum(credits.filter((t) => !isRecharge(t) && !isRefund(t))),
+    total_withdrawn: sum(db.withdrawals.filter((w) => w.status === 'completed')), total_subscription_charges: '0.00',
+    total_refunds: sum(credits.filter(isRefund)), total_adjustments: '0.00',
+  }];
+});
+// Mirrors wallet/recharge.py (recharge_quote / start_recharge / complete_recharge): 2% gateway charges + 18% GST on
+// them, on top of the wallet amount. The mock has no Razorpay: its key tells the portal to skip the checkout.
 const mockRecharges = new Map<string, { amount: number; done: boolean }>();
-on('POST', '/api/v2/wallet/recharge/initiate/', ({ body }) => {
-  const raw = String((body as { amount?: unknown } | null)?.amount ?? '');
+const paise = (rupees: number) => Math.round(rupees * 100);
+function rechargeQuote(raw: string) {
   const amount = Number(raw);
-  if (!/^\d+(\.\d{1,2})?$/.test(raw) || amount < 10 || amount > 100000) return [400, { error: 'Add between ₹10 and ₹1,00,000 at a time.' }];
+  if (!/^\d+(\.\d{1,2})?$/.test(raw) || amount < 10 || amount > 100000) return null;
+  const fee = Math.round(paise(amount) * 0.02) / 100;
+  const gst = Math.round(paise(fee) * 0.18) / 100;
+  const total = (paise(amount) + paise(fee) + paise(gst)) / 100;
+  return { wallet_amount: amount.toFixed(2), gateway_charges: fee.toFixed(2), gst_on_gateway_charges: gst.toFixed(2), total: total.toFixed(2) };
+}
+on('GET', '/api/v2/wallet/recharge/quote/', ({ query }) => {
+  const quote = rechargeQuote(query.get('amount') ?? '');
+  return quote ? [200, quote] : [400, { error: 'Add between ₹10 and ₹1,00,000 at a time.' }];
+});
+on('POST', '/api/v2/wallet/recharge/initiate/', ({ body }) => {
+  const quote = rechargeQuote(String((body as { amount?: unknown } | null)?.amount ?? ''));
+  if (!quote) return [400, { error: 'Add between ₹10 and ₹1,00,000 at a time.' }];
   const order_id = `order_mock_${Date.now()}`;
-  mockRecharges.set(order_id, { amount, done: false });
-  return [200, { order_id, currency: 'INR', amount: Math.round(amount * 100), razorpay_key: MOCK_RAZORPAY_KEY }];
+  mockRecharges.set(order_id, { amount: Number(quote.wallet_amount), done: false });
+  return [200, { order_id, currency: 'INR', amount: paise(Number(quote.total)), razorpay_key: MOCK_RAZORPAY_KEY, ...quote }];
 });
 on('POST', '/api/v2/wallet/recharge/verify/', ({ db, body }) => {
   const b = (body ?? {}) as { razorpay_order_id?: string; razorpay_payment_id?: string };
@@ -547,6 +779,10 @@ on('POST', '/api/vendor-onboarding/applications/', ({ db, body }) => {
     rejected_at: null,
   };
   db.applications.push(app);
+  // What the form sent, for the e2e tests (files by name only).
+  (window as unknown as { __mockLastApplication?: Record<string, string> }).__mockLastApplication = Object.fromEntries(
+    [...fd.entries()].map(([k, v]) => [k, typeof v === 'string' ? v : `file:${v.name}`]),
+  );
   return [201, app];
 });
 // The mock catalogue isn't filed under the onboarding categories, so the category filter is ignored here.
@@ -581,6 +817,26 @@ on('GET', '/api/v1/print-shop/agent/latest/', () => [200, {
   uploaded_at: '2026-12-12T10:00:00Z',
   download_url: 'https://api.example.com/api/v1/print-shop/agent/download/',
 }]);
+// ─── Digital products (api-services apps.digital) ───
+const DG = '/vendor/dashboard/api/digital-products';
+on('GET', `${DG}/limits/`, ({ db }) => db.digital.limits());
+on('GET', `${DG}/categories/`, ({ db }) => db.digital.categories());
+on('GET', `${DG}/analytics/`, ({ db }) => db.digital.analytics());
+on('GET', `${DG}/`, ({ db, query }) => {
+  const rows = db.digital.list(query);
+  return rows ? [200, paginate(rows, query)] : [404, { detail: 'Digital products are not available.' }];
+});
+on('POST', `${DG}/`, ({ db, body }) => db.digital.create(body));
+on('GET', `${DG}/:id/`, ({ db, params }) => db.digital.detail(Number(params.id)));
+on('PATCH', `${DG}/:id/`, ({ db, params, body }) => db.digital.update(Number(params.id), body));
+on('DELETE', `${DG}/:id/`, ({ db, params }) => db.digital.remove(Number(params.id)));
+on('POST', `${DG}/:id/upload/`, ({ db, params, body }) => db.digital.upload(Number(params.id), body));
+on('GET', `${DG}/:id/status/`, ({ db, params }) => db.digital.status(Number(params.id)));
+on('POST', `${DG}/:id/retry/`, ({ db, params }) => db.digital.retry(Number(params.id)));
+on('POST', `${DG}/:id/publish/`, ({ db, params }) => db.digital.publish(Number(params.id)));
+on('POST', `${DG}/:id/unpublish/`, ({ db, params }) => db.digital.unpublish(Number(params.id)));
+on('GET', `${DG}/:id/pages/:page/`, ({ db, params }) => db.digital.page(Number(params.id)));
+
 on('GET', `${PS}/stations/`, ({ db }) => db.printing.stations());
 on('POST', `${PS}/stations/`, ({ db, body }) => db.printing.saveStation(body ?? {}));
 on('PATCH', `${PS}/stations/:id/`, ({ db, body, params }) => db.printing.saveStation(body ?? {}, Number(params.id)));
@@ -588,6 +844,7 @@ on('DELETE', `${PS}/stations/:id/`, ({ db, params }) => db.printing.deleteStatio
 on('POST', `${PS}/stations/:id/pairing-code/`, ({ db, params }) => db.printing.pairingCode(Number(params.id)));
 on('POST', `${PS}/stations/:id/unpair/`, ({ db, params }) => db.printing.unpair(Number(params.id)));
 on('GET', `${PS}/settings/`, ({ db }) => db.printing.settings());
+on('GET', `${PS}/counter-qr/`, ({ db, query }) => db.printing.counterQr(query.get('download') ?? undefined));
 on('PATCH', `${PS}/settings/`, ({ db, body }) => db.printing.updateSettings(body));
 on('GET', `${PS}/rate-cards/`, ({ db }) => db.printing.rateCards());
 on('POST', `${PS}/rate-cards/`, ({ db, body }) => db.printing.saveRateCard(body));
@@ -597,6 +854,7 @@ on('GET', `${PS}/orders/summary/`, ({ db }) => db.printing.summary());
 on('POST', `${PS}/orders/verify-pickup/`, ({ db, body }) => db.printing.verifyAny(body ?? {}));
 on('GET', `${PS}/orders/`, ({ db, query }) => [200, paginate(db.printing.list(query), query, 20)]);
 on('GET', `${PS}/orders/:key/`, ({ db, params }) => db.printing.detail(params.key));
+on('GET', `${PS}/orders/:key/sheets/:which/`, ({ db, params }) => db.printing.sheet(params.key, params.which));
 on('POST', `${PS}/orders/:key/jobs/:id/:jobAction/`, ({ db, params, body }) => db.printing.jobAction(params.key, Number(params.id), params.jobAction, body ?? {}));
 on('POST', `${PS}/orders/:key/files/:id/link/`, ({ db, params, body }) => db.printing.link(params.key, Number(params.id), body?.disposition ?? 'inline'));
 on('POST', `${PS}/orders/:key/:action/`, ({ db, params, body }) => db.printing.act(params.key, params.action, body ?? {}));
@@ -648,7 +906,7 @@ export function createMockAdapter(db: MockDb = createMockDb()) {
       });
       const [status, raw] = handler({ params, query, body, db, headers });
       // Clone so the store's frozen copies never alias the mock's mutable records.
-      const data = raw === null || raw === undefined ? raw : structuredClone(raw);
+      const data = raw === null || raw === undefined || raw instanceof Blob ? raw : structuredClone(raw);
       const response: AxiosResponse = { data, status, statusText: String(status), headers: {}, config: { ...config, headers: config.headers ?? new AxiosHeaders() } };
       if (status >= 400) throw new AxiosError(`Request failed with status code ${status}`, String(status), config, null, response);
       return response;

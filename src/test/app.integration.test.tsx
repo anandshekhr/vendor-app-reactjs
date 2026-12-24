@@ -60,12 +60,24 @@ describe('wallet', () => {
     const user = userEvent.setup();
     renderApp('/wallet', { authenticated: true });
     expect(await screen.findByText('₹10,100.50')).toBeInTheDocument();
+    // Lifetime totals come from the server, with no "not provided" notice.
+    expect(await screen.findByText('Lifetime totals')).toBeInTheDocument();
+    for (const label of ['Money added', 'Earnings', 'Withdrawn', 'Subscription charges', 'Refunds', 'Adjustments']) expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.queryByText(/\[G-4\]/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Add money' }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText(/^Amount \(₹\)/), '5');
     expect(within(dialog).getByText(/Add between ₹10/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: '₹500.00' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Pay ₹500.00' }));
+    // Charges are shown as amounts only (2% gateway charges + 18% GST on them), never as percentages.
+    const summary = await within(dialog).findByLabelText('Payment summary');
+    expect(within(summary).getByText('Added to wallet').nextSibling).toHaveTextContent('₹500.00');
+    expect(within(summary).getByText('Payment gateway charges').nextSibling).toHaveTextContent('₹10.00');
+    expect(within(summary).getByText('GST on gateway charges').nextSibling).toHaveTextContent('₹1.80');
+    expect(within(summary).getByText('You pay').nextSibling).toHaveTextContent('₹511.80');
+    expect(within(dialog).queryByText(/%/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Pay ₹511.80' }));
+    // The wallet gets the amount chosen; the charges go to the gateway.
     expect(await screen.findByText('₹500.00 added to your wallet')).toBeInTheDocument();
     expect(await screen.findByText('₹10,600.50')).toBeInTheDocument();
   });
@@ -308,7 +320,7 @@ describe('shop QR code', () => {
     expect(screen.getByRole('link', { name: /^Print$/ }).getAttribute('href')).toMatch(/^\/profile\/qr\/print\?code=/);
   });
 
-  it('explains when the server lacks the QR endpoint', async () => {
+  it('explains when QR codes are not available', async () => {
     renderApp('/profile/qr', {
       authenticated: true,
       adapterOverride: (cfg) => {
@@ -319,7 +331,7 @@ describe('shop QR code', () => {
         return undefined;
       },
     });
-    expect(await screen.findByText('Your API server does not have the shop QR endpoint yet')).toBeInTheDocument();
+    expect(await screen.findByText(/Shop QR codes aren’t available right now/)).toBeInTheDocument();
   });
 });
 
@@ -368,5 +380,50 @@ describe('subscriptions', () => {
     expect(within(table).queryByText('Kabir Singh')).toBeNull(); // paused: not in the active list
     await user.selectOptions(screen.getByLabelText('Show subscriptions'), 'paused');
     expect(await within(await screen.findByRole('table')).findByText('Kabir Singh')).toBeInTheDocument();
+  });
+});
+
+describe('vendor team', () => {
+  it('owner adds a staff member within the plan limit', async () => {
+    const user = userEvent.setup();
+    renderApp('/team', { authenticated: true });
+    expect(await screen.findByText('Asha Verma')).toBeInTheDocument();
+    expect(screen.getByText(/of 3/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add member' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/^Name/), 'Meena');
+    await user.type(within(dialog).getByLabelText(/^Mobile number/), '98765 43210');
+    await user.click(within(dialog).getByRole('button', { name: 'Add member' }));
+    expect(await within(dialog).findByText("That's your own number: you are already the owner.")).toBeInTheDocument();
+    await user.clear(within(dialog).getByLabelText(/^Mobile number/));
+    await user.type(within(dialog).getByLabelText(/^Mobile number/), '9833333333');
+    await user.click(within(dialog).getByRole('button', { name: 'Add member' }));
+    expect(await screen.findByText('Meena')).toBeInTheDocument();
+    expect(await screen.findByText(/team limit is reached/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add member' })).toBeDisabled();
+  });
+
+  it('staff see the counter work only', async () => {
+    localStorage.setItem('tnbs.mock.role', 'staff');
+    try {
+      renderApp('/dashboard', { authenticated: true });
+      const nav = await screen.findByRole('navigation', { name: 'Main navigation' });
+      await waitFor(() => expect(within(nav).getByRole('link', { name: 'Point of Sale' })).toBeInTheDocument());
+      for (const hidden of ['Wallet', 'Team', 'Products', 'Reports']) expect(within(nav).queryByRole('link', { name: hidden })).toBeNull();
+      expect(screen.queryByText('Wallet balance')).toBeNull();
+      expect(screen.queryByText('Revenue today')).toBeNull();
+    } finally {
+      localStorage.removeItem('tnbs.mock.role');
+    }
+  });
+
+  it('tells staff a section is for the owner', async () => {
+    localStorage.setItem('tnbs.mock.role', 'staff');
+    try {
+      renderApp('/wallet', { authenticated: true });
+      expect(await screen.findByText('Not available to staff')).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem('tnbs.mock.role');
+    }
   });
 });

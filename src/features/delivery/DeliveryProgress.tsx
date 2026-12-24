@@ -3,8 +3,8 @@ import type { VendorOrderStatus } from '@/types/api';
 import { cn } from '@/utils/cn';
 import { DELIVERY_STEPS, deliveryStage } from './state';
 
-export function DeliveryProgress({ status, source }: { status: VendorOrderStatus; source?: 'online' | 'pos' }) {
-  const info = deliveryStage(status, source);
+export function DeliveryProgress({ status, source, byShop = false }: { status: VendorOrderStatus; source?: 'online' | 'pos'; byShop?: boolean }) {
+  const info = deliveryStage(status, source, byShop);
   if (info.stage === 'in_store' || info.stage === 'cancelled') {
     const Icon = info.stage === 'in_store' ? Store : XCircle;
     return (

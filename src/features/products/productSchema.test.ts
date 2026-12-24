@@ -15,6 +15,10 @@ describe('product form', () => {
     expect(toProductPayload(base, true).stock).toBe(10);
     expect('stock' in toProductPayload(base, false)).toBe(false);
   });
+  it('sends whether the price includes GST (included by default)', () => {
+    expect(toProductPayload(base, true).price_includes_gst).toBe(true);
+    expect(toProductPayload({ ...base, tax_percentage: '5', price_includes_gst: false }, false).price_includes_gst).toBe(false);
+  });
   it('never sends a client-generated SKU', () => {
     expect('sku' in toProductPayload(base, true)).toBe(false);
   });

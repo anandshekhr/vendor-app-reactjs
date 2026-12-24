@@ -28,20 +28,20 @@ lookup for self-registration) need the
 | Onboarding | Self-registration: phone OTP, business, categories, location, hours and staff (services), GSTIN, documents, optional payout account. Product sellers then **pick at least 5 starter products** with their own price and stock. Selling starts once an admin approves. **Application status** page (`/onboarding/status`): phone + OTP, team notes, change starter products until review | — |
 | Dashboard | Product and service dashboards with live KPIs, a 14-day revenue trend, categories, quick actions, upcoming appointments | Custom date ranges, best sellers, payment mix (G-4) |
 | Orders | List, search, status tabs, detail with items, address and **delivery charges**, timeline, permitted actions with confirmation, new-order polling, **printable A4 invoice** (`/orders/:id/invoice`) | Returns (G-5) |
-| Delivery | Delivery board with live rider-search state, assigned rider name/phone/vehicle, **search again / stop searching**, needs-attention list | Live rider location and ETA (G-6) |
+| Delivery | Delivery board with live rider-search state, assigned rider name/phone/vehicle, rider position and ETA with a map on the order page, **search again / stop searching**, needs-attention list | — |
 | Products | CRUD with server-generated SKU, barcode registration, bulk activate/deactivate/delete, **add from master catalogue** with your own selling price and opening stock (`/products/catalog`) | Variants, tax, batch/expiry (G-7) |
 | Inventory | Stock summary, stock levels, typed adjustments showing the server's before/after values, low-stock reorder list, a local adjustment log | Server stock ledger and row locking (G-8) |
 | Scanner | Camera (ZXing) with continuous scanning, USB/Bluetooth wedge scanners, manual entry, unknown barcode → create product | — |
-| POS | Product grid, scan-to-add, quantity controls, walk-in or named customer, cash/UPI/card, printable receipt, sales history | Discounts and tax rules, refunds (G-9) |
+| POS | Product grid, scan-to-add, quantity controls, walk-in or named customer, cash/UPI/card, ₹/% discount, GST added on top, printable receipt, sales history, cancel/refund a sale | — |
 | Offline POS | IndexedDB catalogue, offline cash sales, provisional receipts, idempotency keys, safe sync, conflict and unknown-outcome reconciliation | Server-side idempotency (G-9) |
-| Services | Shop services from the catalogue, bookings with lifecycle actions, rescheduling, balance collection, staff list, weekly availability, server-computed slots | Accept/reject, assigning staff, staff CRUD (G-10) |
+| Services | Shop services from the catalogue with the shop's own name, description and photos, bookings with lifecycle actions, rescheduling, balance collection, staff list, weekly availability, server-computed slots | — |
 | Customers | Directory built from your own orders | Customer API (G-12) |
 | Chat | Inbox with unread counts, order-linked threads, **real-time over WebSocket** (typing, read receipts) with polling fallback, image/PDF attachments, failed-message retry, close conversation | Vendors can't start a thread (customers do) |
 | Finance | Wallet balances, transactions, bank accounts (masked, with verification status), withdrawal flow with review and reference ID | Idempotency and balance reservation (G-11) |
 | Profile | Storefront, logo/banner, opening hours, accepting-orders toggle, GSTIN/PAN/registration, KYC status, **shop QR codes** (per counter/table) with A4 poster, 4-card and sticker print layouts | Address and map editing (S-3), holidays and coverage (G-2) |
 | Printing orders | For print shops: queue by stage with **home delivery / self pickup** shown on every order, accept/reject, quotations, secure document preview/download, per-file print jobs and reprints, **pickup OTP and QR verification** (per order or at the counter, camera or handheld scanner), cash handover, **delivery partner request and live rider status**, prices & settings | Automatic printing to a printer, Office-file previews |
 | Reports | Sales, stock, bookings and payouts, with CSV export | Date-range reports (G-4) |
-| Notifications | In-app feed for new orders and bookings, low stock and sync problems | Push and server-side feed (G-14) |
+| Notifications | Server notification centre, push, per-type push settings and English/Hindi notifications per person | — |
 
 Each limitation shows up in the UI as a labelled notice (`BackendGap`). The portal never shows placeholder numbers, live locations or success messages it can't back up.
 
@@ -63,7 +63,7 @@ To work without a backend, set `VITE_USE_MOCK_API=true` in `.env`. Then sign in 
 | `VITE_VENDOR_API_BASE_URL` | Optional. POS is served by api-services; set only to send POS calls to a separate deployment |
 | `VITE_WS_BASE_URL` | Optional WebSocket origin for live chat. Defaults to `VITE_API_BASE_URL` with `ws(s)://` |
 | `VITE_USE_MOCK_API` | `true` turns on the in-browser mock (development only) |
-| `VITE_GOOGLE_MAPS_API_KEY` | Reserved for the delivery map (stays disabled until G-6 is fixed) |
+| `VITE_GOOGLE_MAPS_API_KEY` | Not used (the rider map uses OpenStreetMap) |
 | `VITE_OFFLINE_PAYMENT_METHODS` | Payment methods allowed offline (default `cash`) |
 | `VITE_POS_STALE_CATALOGUE_MINUTES` | Age after which the offline catalogue is flagged stale (default 60) |
 | `VITE_POS_SERVER_IDEMPOTENCY` | Default `true`: api-services dedupes POS checkouts by `Idempotency-Key`, so sales whose outcome is unknown are retried automatically. Set `false` only against an older API |
@@ -106,10 +106,22 @@ created; clicking the notification opens that order/booking in the portal. The t
 (tokens rotate) and deactivated on sign-out. While the portal is open, a push shows a toast and refreshes the lists.
 
 Setup (once): in the Firebase project api-services already uses (`FIREBASE_SERVICE_ACCOUNT`), add a **Web app** and a
-**Web Push certificate** (Cloud Messaging → Web configuration). Put the values in Jenkins' global environment as
-`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID` and
-`VITE_FIREBASE_VAPID_KEY` (public values, not secrets); the compose files pass them into the build. Without them the
-portal builds normally and Settings shows push as "Not set up". On the API, `VENDOR_PORTAL_URL` (default
+**Web Push certificate** (Cloud Messaging → Web configuration). In Jenkins, add a **Secret file** credential with the
+id **`vendor-portal-firebase-web`** holding these lines (public values, not secrets; they're kept in Jenkins so no commit
+is needed to set or change them):
+
+```
+VITE_FIREBASE_API_KEY=...
+VITE_FIREBASE_PROJECT_ID=...
+VITE_FIREBASE_MESSAGING_SENDER_ID=...
+VITE_FIREBASE_APP_ID=...
+VITE_FIREBASE_VAPID_KEY=...
+```
+
+The Jenkinsfile's "Push notification config" stage reads it and the compose files pass the values into the build
+(values in Jenkins' global environment still work when the credential is absent). A build without all five still
+deploys, but Jenkins marks it **UNSTABLE** and names what is missing; the portal then shows push as "Not set up" in
+Settings. Every build's `/version.json` has `"push": true|false`, so you can check what's live. On the API, `VENDOR_PORTAL_URL` (default
 `https://vendor.thenearbyshop.com`) is where the notification links point. Code: `src/services/push/`,
 `public/firebase-messaging-sw.js`.
 
@@ -174,12 +186,13 @@ https://api.thenearbyshop.com). The staging build has no public hostname.
 
 Create a **Multibranch Pipeline** (or Pipeline) job for this repository with script path
 `deploy/jenkins/Jenkinsfile.vendor-portal`, on the same Jenkins/Docker host as the api-services jobs. Like
-api-services, `develop` is the branch deployed to staging; production deploys refuse anything but `main`. The agent needs
+api-services, the branch decides the environment: **`main` deploys to production, `develop` to staging**, and any other
+branch is refused. There is no confirmation prompt; merging into `main` is the approval for production. The agent needs
 the Docker CLI with Compose v2 and access to the host's Docker daemon (like the other deploy jobs).
 
-**Build with Parameters**: `ENVIRONMENT` (staging/production; production only runs from `main` and asks for
-confirmation), `ACTION` (release/rollback), optional `DEPLOY_VERSION` and `RELEASE_NOTES`, `RUN_TESTS`,
-`RUN_SMOKE_TEST`. A release tests in Docker, builds and starts the container, waits for its healthcheck, checks
+**Build with Parameters**: `ACTION` (release/rollback), optional `DEPLOY_VERSION` and `RELEASE_NOTES`, `RUN_TESTS`
+(off by default), `RUN_SMOKE_TEST`. A release runs the tests in Docker if `RUN_TESTS` is ticked, then builds and starts
+the container, waits for its healthcheck, checks
 `/version.json` inside the container (version and API origin). Production runs also check that
 https://vendor.thenearbyshop.com serves the same build; if the edge points elsewhere, the build is marked **unstable**,
 not failed.
@@ -201,11 +214,11 @@ portals:
   (`{"version","api","commit","built"}`), and the bottom of the sidebar.
 - **Rollback:** the server keeps the five newest versions of each environment. Run the job with `ACTION=rollback` and
   `DEPLOY_VERSION=<version>` (leave it blank to have the build list what is available). It skips building and testing
-  and starts the earlier image in seconds; production still asks for confirmation.
+  and starts the earlier image in seconds. Run it from `main` to roll back production, from `develop` for staging.
 
 ### Cut-over from tnbs-vendor-service
 
-1. Run this job from `main` with `ENVIRONMENT=production`. The portal starts next to the old dashboard; nothing public
+1. Run this job from `main` (production). The portal starts next to the old dashboard; nothing public
    changes yet.
 2. Deploy api-services' edge change (the vendor.thenearbyshop.com upstream becomes `vendor-portal-prod:8080`) with its
    `Jenkinsfile.edge` job.

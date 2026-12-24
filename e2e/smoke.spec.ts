@@ -13,7 +13,7 @@ test('product vendor: login, dashboard and product-only navigation', async ({ pa
   await openNav(page);
   const nav = page.getByRole('navigation', { name: 'Main navigation' }).last();
   await expect(nav.getByRole('link', { name: 'Point of Sale' })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Products' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Products', exact: true })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Bookings' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -171,11 +171,28 @@ test('shop QR: create and open the print layout', async ({ page }) => {
   expect(Math.round(box!.height)).toBe(192);
 });
 
+test('shop QR: save the card as an image and the print sheet as a PDF (works on phones)', async ({ page }) => {
+  await login(page);
+  await page.goto('/profile/qr');
+  await page.getByRole('button', { name: 'Create my shop QR code' }).click();
+  const [png] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save image' }).click()]);
+  expect(png.suggestedFilename()).toMatch(/-qr\.png$/);
+  const pngHead = (await (await import('node:fs/promises')).readFile((await png.path())!)).subarray(0, 8);
+  expect(pngHead.toString('hex')).toBe('89504e470d0a1a0a');
+  await page.getByRole('link', { name: 'Print', exact: true }).click();
+  const [pdf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as PDF' }).click()]);
+  expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
+  const pdfText = (await (await import('node:fs/promises')).readFile((await pdf.path())!)).toString('latin1');
+  expect(pdfText.startsWith('%PDF-')).toBe(true);
+  expect(pdfText).toContain('/Subtype /Image');
+});
+
 test('self-registration: apply, pick 5 starter products, then check status', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/login');
   await page.getByRole('link', { name: 'Register your business' }).click();
+  await page.getByRole('button', { name: 'Register your shop' }).first().click();
 
   await page.getByLabel('Mobile number').fill('9812345678');
   await page.getByRole('button', { name: 'Send OTP' }).click();
@@ -196,6 +213,10 @@ test('self-registration: apply, pick 5 starter products, then check status', asy
   await page.getByLabel('City').fill('Bengaluru');
   await page.getByLabel('State').fill('Karnataka');
   await page.getByLabel('PIN code').fill('560001');
+  await page.getByRole('button', { name: 'Continue' }).click();
+
+  // Opening hours default to Mon–Sat 9–9; photos are optional.
+  await expect(page.getByRole('heading', { name: /Opening hours/ })).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();
 
   await page.getByLabel('Account number').fill('12AB');
@@ -358,8 +379,11 @@ test('printing: preview a customer PDF page by page inside the portal', async ({
       }),
     )
     .toBe(true);
+  await expect(page.getByText('Ink-heavy page: 2')).toBeVisible();
+  await expect(dialog.getByText('Ink-heavy', { exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Next page' }).click();
   await expect(dialog.getByText('Page 2 of 2')).toBeVisible();
+  await expect(dialog.getByText('Ink-heavy', { exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Next page' })).toBeDisabled();
   expect(errors).toEqual([]);
 });
@@ -391,7 +415,76 @@ test('printing: a paired printer prints accepted orders automatically', async ({
   await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: /Printing orders/ }).click();
   await page.getByText('PRT-NEW-PICKUP').click();
   await page.getByRole('button', { name: 'Accept', exact: true }).click();
-  await expect(page.getByText('Waiting for Counter printer')).toBeVisible();
+  await expect(page.getByText('Waiting for Counter printer').first()).toBeVisible();
   await expect(page.getByText(/Sent to Counter printer automatically/).first()).toBeVisible();
+  // The TheNearByShop cover sheet prints first and the back sheet last.
+  await expect(page.getByText('(goes on top)')).toBeVisible();
+  await expect(page.getByText('(goes at the bottom)')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('printing: volume prices, minimum order, sensitive files and order sheets', async ({ page }) => {
+  const errors = await login(page);
+  await page.goto('/printing/settings');
+  const prices = page.getByRole('list', { name: 'Per-page prices' });
+  await expect(prices.getByText('100+ pages: ₹1.50')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Black & white A4 Single-sided' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Add volume price' }).click();
+  await dialog.getByLabel('Volume price 2 per page').fill('5');
+  await expect(dialog.getByText('A volume price should not be more than the normal price.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await dialog.getByLabel('Volume price 2 per page').fill('1');
+  await dialog.getByLabel('Extra per ink-heavy page').fill('2.5');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(prices.getByText('100+ pages: ₹1.50 · 200+ pages: ₹1.00')).toBeVisible();
+  await expect(prices.getByText(/\+₹2\.50 per ink-heavy page/)).toBeVisible();
+
+  const inkCheck = page.getByRole('checkbox', { name: /Check ink on uploaded pages/ });
+  await expect(inkCheck).toBeChecked();
+  await inkCheck.uncheck();
+  await expect(page.getByLabel('Ink-heavy threshold')).toHaveCount(0);
+  await inkCheck.check();
+  await page.getByLabel('Ink-heavy threshold').fill('2');
+  await expect(page.getByText('Ink-heavy needs a value from 5 to 95%.')).toBeVisible();
+  await page.getByLabel('Ink-heavy threshold').fill('40');
+
+  await page.getByLabel('Minimum order amount').fill('30');
+  await page.getByLabel('Sensitive fee per file').fill('10');
+  await page.getByRole('button', { name: 'Save settings' }).click();
+  await expect(page.getByText('Printing settings saved')).toBeVisible();
+
+  // A sensitive ID scan sent to the printer: staff can't open it, and the order sheets are listed.
+  await openNav(page);
+  await page.getByRole('navigation', { name: 'Main navigation' }).last().getByRole('link', { name: /Printing orders/ }).click();
+  await page.getByText('PRT-QC-DELIVERY').click();
+  await expect(page.getByText('Sensitive', { exact: true })).toBeVisible();
+  await expect(page.getByText('Only the printer gets this file.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download Aadhaar_card.pdf' })).toHaveCount(0);
+  await expect(page.getByText('Cover sheet')).toBeVisible();
+
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Print order sheets' }).click();
+  await expect.poll(async () => (await popup).url()).toMatch(/^blob:/);
+  expect(errors).toEqual([]);
+});
+
+test('POS: an extra with its own price is added to a line and printed on the receipt', async ({ page }) => {
+  await login(page);
+  await page.goto('/pos');
+  await expect(page.getByText(/Catalogue: \d+ products/)).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: /Add Brown Bread/ }).click();
+  const cartButton = page.getByRole('button', { name: /View cart/ });
+  if (await cartButton.isVisible()) await cartButton.click();
+  const line = page.locator('[data-testid="cart-line"]:visible').first();
+  const before = Number((await line.locator('.tabular').innerText()).replace(/[^\d.]/g, ''));
+  await line.getByRole('button', { name: /Add an extra to Brown Bread/ }).click();
+  await line.getByLabel('Extra name').fill('Butter');
+  await line.getByLabel('Extra amount').fill('15');
+  await line.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(line.getByText('+ Butter')).toBeVisible();
+  await expect(line.locator('.tabular')).toHaveText(new RegExp(String(before + 15)));
+  await page.getByRole('button', { name: /Charge/ }).first().click();
+  await expect(page.getByRole('heading', { name: /Sale #\d+ completed/ })).toBeVisible();
+  await expect(page.getByText('Brown Bread + Butter')).toBeVisible();
 });

@@ -113,3 +113,27 @@ test('settings: push notification status is shown for this device', async ({ pag
   // The e2e build has no Firebase config, so push reports itself as not set up instead of failing.
   await expect(page.getByText('Not set up')).toBeVisible();
 });
+
+test('POS history: expanding a sale lists the products sold', async ({ page }, testInfo) => {
+  await login(page);
+  await page.goto('/pos');
+  await expect(page.getByText(/Catalogue: \d+ products/)).toBeVisible({ timeout: 15_000 });
+  await page.getByLabel('Barcode').fill('890100000100');
+  await page.getByRole('button', { name: 'Look up' }).click();
+  await expect(page.getByLabel('Quantity of Amul Taaza Milk 500ml').first().or(page.getByRole('button', { name: /View cart/ }))).toBeVisible();
+  const cartButton = page.getByRole('button', { name: /View cart/ });
+  if (await cartButton.isVisible()) await cartButton.click();
+  await page.getByRole('button', { name: /Charge/ }).locator('visible=true').click();
+  const heading = page.getByRole('heading', { name: /Sale #\d+ completed/ });
+  await expect(heading).toBeVisible();
+  const saleId = (await heading.textContent())!.match(/#(\d+)/)![1];
+  // In-app navigation: a full reload would reset the in-browser mock API.
+  await page.evaluate(`window.history.pushState({}, '', '/pos/sales'); window.dispatchEvent(new PopStateEvent('popstate'));`);
+  const toggle = page.getByRole('button', { name: `Show products sold in sale #${saleId}` });
+  await expect(page.getByRole('row').filter({ has: toggle }).getByTitle('1 product')).toHaveText('1');
+  await toggle.click();
+  const items = page.getByRole('table', { name: `Products sold in sale #${saleId}` });
+  await expect(items.getByText('Amul Taaza Milk 500ml')).toBeVisible();
+  await expect(page).toHaveURL(/\/pos\/sales$/);
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/pos-history-${testInfo.project.name}.png` });
+});

@@ -2,7 +2,7 @@ import { config } from '@/constants/config';
 import { db, getMeta, META_CATALOGUE_SYNCED_AT, type OfflineSale, type PosDatabase } from '@/services/offline/db';
 import { uuid } from '@/utils/id';
 import type { PosPaymentMethod } from '@/types/api';
-import type { CartLine } from './posSlice';
+import { estimateTax, lineUnitPrice, type CartLine } from './posSlice';
 
 export class OfflinePolicyError extends Error {}
 
@@ -33,10 +33,12 @@ export async function createOfflineSale(
     name: l.product.name,
     sku: l.product.sku,
     barcode: l.product.barcode,
-    unitPrice: String(l.product.final_price),
+    unitPrice: lineUnitPrice(l).toFixed(2),
     quantity: l.quantity,
+    ...(l.addons?.length ? { addons: l.addons.map((a) => ({ name: a.name, amount: a.amount })) } : {}),
   }));
-  const total = items.reduce((s, i) => s + Number(i.unitPrice) * i.quantity, 0);
+  // Items plus GST added on top where prices exclude it; the server re-prices on sync.
+  const total = items.reduce((s, i) => s + Number(i.unitPrice) * i.quantity, 0) + estimateTax(input.lines);
   const sale: OfflineSale = {
     clientReference: uuid(),
     shopId: input.shopId,

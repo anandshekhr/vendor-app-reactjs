@@ -5,9 +5,10 @@ import { formatRelative, titleCase } from '@/utils/format';
 import type { DeliverySummary } from '@/types/api';
 import { useRetryRiderSearchMutation, useStopRiderSearchMutation } from './api';
 import { DELIVERY_STATE_INFO } from './state';
+import { RiderTracking } from './RiderTracking';
 
 /** Live rider-search state for one vendor order, with the retry/stop actions the server allows. */
-export function DeliveryStatusCard({ vendorOrderId, delivery }: { vendorOrderId: number; delivery: DeliverySummary }) {
+export function DeliveryStatusCard({ vendorOrderId, delivery, showMap = false }: { vendorOrderId: number; delivery: DeliverySummary; showMap?: boolean }) {
   const toast = useToast();
   const [retry, retryState] = useRetryRiderSearchMutation();
   const [stop, stopState] = useStopRiderSearchMutation();
@@ -46,6 +47,7 @@ export function DeliveryStatusCard({ vendorOrderId, delivery }: { vendorOrderId:
           )}
         </div>
       )}
+      <RiderTracking delivery={delivery} showMap={showMap} />
       {(delivery.can_retry || delivery.can_stop) && (
         <div className="flex flex-wrap gap-2">
           {delivery.can_retry && (

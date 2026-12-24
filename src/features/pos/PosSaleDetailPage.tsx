@@ -4,10 +4,11 @@ import { CheckCircle2, ExternalLink, FileText, Printer } from 'lucide-react';
 import { Button, Card, CardBody, CardHeader, Field, Input, Skeleton } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ErrorState } from '@/components/feedback/ErrorState';
-import { BackendGap } from '@/components/feedback/BackendGap';
+import { PosRefundCard } from './PosRefundCard';
 import { useAppSelector } from '@/hooks/store';
 import { Receipt, printReceipt } from '@/services/printing/Receipt';
 import { formatDateTime } from '@/utils/format';
+import { lineLabel } from './lineItems';
 import { useGetOrderFullQuery, useGetOrderQuery } from '@/features/orders/api';
 import { useToast } from '@/hooks/useToast';
 import { usePosConfirmPaymentMutation } from './api';
@@ -65,7 +66,7 @@ export function PosSaleDetailPage() {
                 orderId: o.id,
                 createdAt: o.created_at,
                 lines: (o.items ?? []).map((i) => ({
-                  name: i.product_snapshot?.name ?? `#${i.product}`,
+                  name: lineLabel(i.product_snapshot?.name ?? `#${i.product}`, i.product_snapshot?.addons),
                   quantity: i.quantity,
                   unitPrice: i.unit_price,
                   lineTotal: i.line_total ?? Number(i.unit_price) * i.quantity,
@@ -83,7 +84,17 @@ export function PosSaleDetailPage() {
           </CardBody>
         </Card>
         <div className="space-y-3">
-          {o.source === 'pos' && !o.is_paid && (
+          {o.source === 'pos' && !o.is_paid && o.pos_tab_name && (
+            <Card>
+              <CardHeader title={`On ${o.pos_tab_name}'s tab`} description="This round is paid together with the rest of the tab when the tab is settled." />
+              <CardBody>
+                <Link to="/pos/tabs">
+                  <Button variant="outline">Go to open tabs</Button>
+                </Link>
+              </CardBody>
+            </Card>
+          )}
+          {o.source === 'pos' && !o.is_paid && !o.pos_tab_name && (
             <Card>
               <CardHeader title="Payment pending" description="This sale was recorded before the money was received." />
               <CardBody className="space-y-3">
@@ -108,9 +119,7 @@ export function PosSaleDetailPage() {
               </CardBody>
             </Card>
           )}
-          <BackendGap gap="G-9" title="Cancelling or refunding a POS sale is not supported by the server">
-            POS sales are recorded as delivered and have no permitted transitions. Contact support for corrections.
-          </BackendGap>
+          {o.source === 'pos' && scoped.data.items !== undefined && <PosRefundCard order={scoped.data} />}
         </div>
       </div>
     </>

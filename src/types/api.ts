@@ -15,6 +15,8 @@ export interface VerifyOtpResponse {
   /** Returned by /api/v1/login/verify-otp for vendors. */
   shopId?: number | null;
   shopSlug?: string | null;
+  /** owner / manager / staff: who this login is in the shop (servers with vendor teams). */
+  teamRole?: TeamRole;
 }
 
 // ─── Vendor / shop ───────────────────────────────────────────────────────────
@@ -96,6 +98,18 @@ export interface ShopProfile {
   delivery_time_max: number;
   minimum_order: Decimal;
   free_delivery_threshold: Decimal;
+  /** Who delivers this shop's orders by default (api-services Shop.delivery_mode). Missing on older servers. */
+  delivery_mode?: DeliveryMode;
+  /** In-building delivery (api-services orders/services/in_building.py). Missing on older servers. */
+  building_name?: string;
+  /** The shop's floor: 0 = ground, negative = basement. */
+  building_floor?: number | null;
+  building_has_lift?: boolean | null;
+  /** The shop's own charge for orders inside its building (0 = free); null = the platform's floor-based rate. */
+  in_building_delivery_charge?: Decimal | null;
+  /** How far the shop delivers from its pin (km); null = the platform default. Missing on older servers. */
+  delivery_radius_km?: Decimal | null;
+  default_delivery_radius_km?: number;
   is_accepting_orders: boolean;
   /** Billing closed the shop for overdue subscription dues; it can't be reopened until they're paid. */
   paused_for_dues?: boolean;
@@ -168,12 +182,17 @@ export interface DashboardStats {
   pending_orders: number;
   completed_orders: number;
   cancelled_orders: number;
-  revenue_today: Decimal;
-  revenue_month: Decimal;
+  /** null for team members whose role doesn't see revenue (staff). */
+  revenue_today: Decimal | null;
+  revenue_month: Decimal | null;
   total_products: number;
   low_stock_products: number;
-  wallet_balance: Decimal;
-  pending_payout: Decimal;
+  /** null for team members: the wallet is the owner's. */
+  wallet_balance: Decimal | null;
+  pending_payout: Decimal | null;
+  /** Customer chat messages the shop hasn't read (absent on older servers). */
+  unread_messages?: number;
+  unread_conversations?: number;
 }
 
 export interface DashboardResponse {
@@ -193,7 +212,8 @@ export interface ServiceDashboardResponse {
   total_service_bookings: number;
   scheduled_service_bookings: number;
   completed_service_bookings: number;
-  wallet_balance: Decimal;
+  /** null for team members: the wallet is the owner's. */
+  wallet_balance: Decimal | null;
   is_verified: boolean;
 }
 
@@ -210,9 +230,32 @@ export type VendorOrderStatus =
   | 'delivered'
   | 'cancelled';
 
+/** Shop setting: TheNearByShop riders, the shop's own delivery, or ask on each order. */
+export type DeliveryMode = 'thenearbyshop' | 'self' | 'ask';
+/** Who delivers one order (api-services VendorOrder.delivery_by). */
+export type DeliveryBy = 'thenearbyshop' | 'shop';
+
+/** `delivery_choice` on vendor orders (api-services orders/services/delivery_choice.summary); null for dine-in/POS. */
+export interface DeliveryChoice {
+  delivery_by: DeliveryBy | null;
+  shop_mode: DeliveryMode;
+  /** The Accept button must ask who delivers. */
+  ask_on_accept: boolean;
+  /** Suggested choice when accepting; null in "ask" mode. */
+  default: DeliveryBy | null;
+  can_switch_to_shop: boolean;
+  can_switch_to_thenearbyshop: boolean;
+  delivery_charge: Decimal;
+  /** The delivery charge is the shop's when it delivers. */
+  delivery_charge_to: 'shop' | 'thenearbyshop';
+  /** The customer is in the shop's own building (in-building rate; the shop delivers by default). */
+  in_building?: boolean;
+}
+
 /** Rider-search state from api-services delivery_platform/vendor_delivery.py. */
 export type DeliveryState =
   | 'not_requested'
+  | 'shop'
   | 'starting'
   | 'searching'
   | 'not_found'
@@ -232,6 +275,22 @@ export interface DeliverySummary {
   can_retry: boolean;
   can_stop: boolean;
   updated_at?: ISODateTime;
+  /** Rider's last position while heading to the shop or the customer (null otherwise). Missing on older servers. */
+  location?: RiderLocation | null;
+  /** Road ETA to where the rider is heading; order detail only, null when unknown. */
+  eta?: { minutes: number; distance_km: Decimal; arrives_at: ISODateTime; heading_to: 'shop' | 'customer' } | null;
+}
+
+export interface RiderLocation {
+  heading_to: 'shop' | 'customer';
+  destination: { lat: number; lng: number } | null;
+  available: boolean;
+  /** live ≤ ~30 s, recent ≤ ~2 min, stale older; expired: too old, coordinates withheld. */
+  freshness: 'live' | 'recent' | 'stale' | 'expired' | 'unavailable';
+  updated_at: ISODateTime | null;
+  age_seconds: number | null;
+  lat?: number;
+  lng?: number;
 }
 
 /** Set on orders made from a customer's product subscription (made at 10 PM, paid from the wallet). */
@@ -264,9 +323,11 @@ export interface OrderListItem {
   /** Present once the api-services vendor-portal update is deployed. */
   source?: 'online' | 'pos';
   delivery?: DeliverySummary;
-  subscription?: OrderSubscriptionInfo | null;
-  /** null for POS sales; absent on servers without order types. */
+  delivery_by?: DeliveryBy | '';
+  delivery_choice?: DeliveryChoice | null;
+  /** Dine-in / takeaway / pickup / home delivery; null for POS sales, absent on servers without order types. */
   fulfilment?: OrderFulfilment | null;
+  subscription?: OrderSubscriptionInfo | null;
   created_at: ISODateTime;
 }
 
@@ -298,6 +359,9 @@ export interface OrderDetail extends ContactPrivacy {
   created_at: ISODateTime;
   delivered_at: ISODateTime | null;
   history: OrderHistoryEntry[];
+  /** POS tab (table/customer bill) this sale was added to. */
+  pos_tab?: number | null;
+  pos_tab_name?: string | null;
   // Added by the api-services vendor-portal update (shop-scoped). Optional so older servers still work.
   customer_address?: Record<string, unknown> | null;
   item_total?: Decimal;
@@ -311,22 +375,52 @@ export interface OrderDetail extends ContactPrivacy {
   invoice_url?: string | null;
   platform_order_id?: number | null;
   delivery?: DeliverySummary;
+  delivery_by?: DeliveryBy | '';
+  delivery_choice?: DeliveryChoice | null;
+  /** Dine-in / takeaway / pickup / home delivery; null for POS sales, absent on servers without order types. */
+  fulfilment?: OrderFulfilment | null;
   subscription?: OrderSubscriptionInfo | null;
   accepted_at?: ISODateTime | null;
   ready_at?: ISODateTime | null;
   out_for_delivery_at?: ISODateTime | null;
   cancelled_at?: ISODateTime | null;
-  fulfilment?: OrderFulfilment | null;
+  /** POS refunds (api-services api/v2/pos_refunds.py). Missing on older servers. */
+  refunded_amount?: Decimal;
+  refunds?: PosRefund[];
+  /** This user may cancel or refund this POS sale now. */
+  can_refund?: boolean;
+}
+
+export interface PosRefund {
+  id: number;
+  amount: Decimal;
+  items: { item_id: number; name: string; quantity: number; amount: Decimal }[];
+  reason: string;
+  method: string;
+  restocked: boolean;
+  cancelled_sale: boolean;
+  created_at: ISODateTime;
+}
+
+export interface PosRefundRequest {
+  reason: string;
+  /** Omit to refund everything left (cancels the sale). */
+  items?: { item_id: number; quantity: number }[];
+  restock: boolean;
+  refund_method?: PosPaymentMethod;
 }
 
 export interface VendorOrderItem {
   id: number;
   order: number;
   product: number | null;
-  product_snapshot: { id?: number; name?: string; sku?: string; [k: string]: unknown };
+  /** `addons` (POS extras) are already included in `unit_price`; `base_price` is the product price without them. */
+  product_snapshot: { id?: number; name?: string; sku?: string; base_price?: string; addons?: PosAddon[]; [k: string]: unknown };
   quantity: number;
   unit_price: Decimal;
   line_total: Decimal | null;
+  /** POS units refunded so far. */
+  refunded_quantity?: number;
 }
 
 /** Full VendorOrder from /api/v2/vendors/orders/<id>/ (vendor service / v2). */
@@ -347,6 +441,9 @@ export interface VendorOrderFull {
   status: VendorOrderStatus;
   status_display: string;
   source: 'online' | 'pos';
+  /** POS tab (table/customer bill) this sale was added to. */
+  pos_tab?: number | null;
+  pos_tab_name?: string | null;
   invoice_token: string;
   invoice_url?: string;
   is_paid: boolean;
@@ -356,17 +453,19 @@ export interface VendorOrderFull {
   out_for_delivery_at: ISODateTime | null;
   delivered_at: ISODateTime | null;
   cancelled_at: ISODateTime | null;
+  refunded_amount?: Decimal;
   rejection_reason: string;
   created_at: ISODateTime;
   updated_at: ISODateTime;
   items?: VendorOrderItem[];
+  /** Units sold / distinct lines; on list rows from an API that annotates them (absent or null otherwise). */
+  item_count?: number | null;
+  product_count?: number | null;
   /** Mock data only: the subscription info the vendor-dashboard endpoints return. */
   subscription?: OrderSubscriptionInfo | null;
   /** Mock data only: the order type the vendor-dashboard endpoints return. */
   fulfilment?: OrderFulfilment | null;
 }
-
-export type OrderAction = 'accept' | 'reject' | 'mark_preparing' | 'mark_processing' | 'mark_ready' | 'mark_delivered' | 'cancel';
 
 /** How an online order reaches the customer (api-services orders/services/fulfilment.py). */
 export type FulfilmentType = 'delivery' | 'dine_in' | 'takeaway' | 'pickup';
@@ -379,6 +478,19 @@ export interface OrderFulfilment {
   /** Dine-in, takeaway or pickup: handed over at the counter, no rider. */
   at_shop: boolean;
 }
+
+export type OrderAction =
+  | 'accept'
+  | 'reject'
+  | 'mark_preparing'
+  | 'mark_processing'
+  | 'mark_ready'
+  /** Only for orders the shop delivers itself. */
+  | 'mark_out_for_delivery'
+  | 'mark_delivered'
+  | 'cancel'
+  /** Switch who delivers an accepted order (with delivery_by). */
+  | 'set_delivery';
 
 // ─── Delivery ────────────────────────────────────────────────────────────────
 
@@ -451,6 +563,10 @@ export interface ProductDetail {
   // Same details as the admin's master-catalogue product (copied when added from the master catalogue).
   short_description?: string | null;
   tax_percentage?: Decimal | null;
+  /** False: tax_percentage is added on top of the price at checkout. */
+  price_includes_gst?: boolean;
+  /** "Inclusive of GST" or "+ 5% GST" (read only). */
+  gst_label?: string;
   brand?: number | null;
   brand_name?: string | null;
   manufacturer_name?: string | null;
@@ -491,6 +607,8 @@ export interface ScannedProduct {
   final_price: Decimal;
   stock: number;
   image: string | null;
+  tax_percentage?: Decimal | null;
+  price_includes_gst?: boolean;
 }
 
 export type BarcodeType = 'EAN13' | 'EAN8' | 'UPC' | 'CODE128' | 'CODE39' | 'QR' | 'OTHER';
@@ -584,12 +702,21 @@ export interface PosProduct {
   final_price: Decimal;
   stock: number;
   image: string | null;
+  /** GST %; when price_includes_gst is false it is added on top at checkout. Missing on older servers. */
+  tax_percentage?: Decimal | null;
+  price_includes_gst?: boolean;
 }
 
 export type PosPaymentMethod = 'cash' | 'card' | 'upi';
 
+/** An extra on a POS line, priced by the cashier (e.g. "Special masala", "20.00" per unit). */
+export interface PosAddon {
+  name: string;
+  amount: string;
+}
+
 export interface PosCheckoutRequest {
-  items: { product_id: number; quantity: number }[];
+  items: { product_id: number; quantity: number; addons?: PosAddon[] }[];
   payment_method: PosPaymentMethod;
   customer_name: string;
   customer_phone: string;
@@ -603,6 +730,67 @@ export interface PosCheckoutRequest {
   payment_status?: 'paid' | 'pending';
   /** UPI transaction id / card slip number. */
   payment_reference?: string;
+  /** Add this sale to an open tab (table or customer). The server records it unpaid; the tab is paid when settled. */
+  tab_id?: number;
+}
+
+export type PosTabKind = 'table' | 'customer';
+export type PosTabStatus = 'open' | 'settled' | 'cancelled';
+
+/** A running bill for a table or a customer, paid once at the end (/api/v2/vendors/pos/tabs/). */
+export interface PosTab {
+  id: number;
+  kind: PosTabKind;
+  label: string;
+  /** "Table 4" for a table tab, the label for a customer tab. */
+  display_name: string;
+  customer_name: string;
+  customer_phone: string;
+  note: string;
+  status: PosTabStatus;
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+  last_activity: ISODateTime | null;
+  /** Rounds added to the tab (one POS sale each). */
+  order_count: number;
+  item_count: number;
+  total: Decimal;
+  amount_due: Decimal;
+  amount_paid: Decimal;
+  settled_at: ISODateTime | null;
+  payment_method: PosPaymentMethod | '';
+  payment_reference: string;
+  discount_amount: Decimal;
+}
+
+export interface PosTabLine {
+  product_id: number;
+  name: string;
+  quantity: number;
+  unit_price: Decimal;
+  line_total: Decimal;
+}
+
+export interface PosTabDetail extends PosTab {
+  orders: VendorOrderFull[];
+  /** The combined bill: the same product at the same price across rounds is one line. */
+  items: PosTabLine[];
+  item_total: Decimal;
+  round_discounts: Decimal;
+}
+
+export interface PosTabCreateRequest {
+  kind: PosTabKind;
+  label: string;
+  customer_name?: string;
+  customer_phone?: string;
+  note?: string;
+}
+
+export interface PosTabSettleRequest {
+  payment_method: PosPaymentMethod;
+  payment_reference?: string;
+  discount_amount?: string;
 }
 
 // ─── Services / bookings / employees ────────────────────────────────────────
@@ -623,7 +811,9 @@ export interface CatalogService {
 export interface ShopServiceListItem {
   id: number;
   service: string;
+  /** The shop's own name when it set one. */
   service_name: string;
+  catalogue_name?: string;
   base_price: Decimal;
   is_available: boolean;
   cover_image: string | null;
@@ -639,6 +829,13 @@ export interface ShopServiceDetail {
   is_available: boolean;
   cover_image: string | null;
   created_at: ISODateTime;
+  /** The shop's own name and description; blank shows the catalogue's. Missing on older servers. */
+  custom_name?: string;
+  custom_description?: string;
+  catalogue_name?: string;
+  catalogue_description?: string;
+  /** Gallery photos besides the cover (at most 8). */
+  images?: { id: number; url: string }[];
 }
 
 export type BookingStatus = 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
@@ -750,6 +947,13 @@ export interface WalletBalanceBreakdown {
   pending_withdrawals: string;
   /** Always kept in the wallet (₹350): pays subscription charges, can't be withdrawn. Older servers omit it. */
   minimum_balance?: string;
+  /** Lifetime totals (server-computed; absent on older servers). */
+  total_added?: string;
+  total_earnings?: string;
+  total_withdrawn?: string;
+  total_subscription_charges?: string;
+  total_refunds?: string;
+  total_adjustments?: string;
 }
 
 export interface BankAccount {
@@ -989,6 +1193,14 @@ export interface PrintOrderFile {
   computed_price: Decimal;
   previewable: boolean;
   is_deleted: boolean;
+  /** The customer marked it sensitive: priced with the shop's sensitive fees, deleted when the order closes. */
+  is_sensitive?: boolean;
+  /** False once a sensitive file was sent to a print station: only the print agent gets it. */
+  hand_access?: boolean;
+  /** Printed pages at or above the shop's ink threshold (photos, figures): charged the rate card's heavy_page_fee. */
+  ink_heavy_pages?: number[];
+  /** False when the ink check couldn't cover every page (Word/PowerPoint/Excel, unreadable or very long files). */
+  ink_checked?: boolean;
 }
 
 export interface PrintOrderHistoryEntry {
@@ -1012,7 +1224,9 @@ export interface PrintQuotation {
 
 export interface PrintJob {
   id: number;
-  file_id: number;
+  /** DOCUMENT prints a customer's file; COVER/BACK are the TheNearByShop order sheets around the bundle. */
+  kind?: 'DOCUMENT' | 'COVER' | 'BACK';
+  file_id: number | null;
   file_name: string;
   status: 'QUEUED' | 'PRINTING' | 'PRINTED' | 'FAILED';
   printer_name: string;
@@ -1111,6 +1325,19 @@ export interface PrintOrderDetail extends Omit<PrintOrderListItem, 'customer_nam
   print_jobs: PrintJob[];
   history: PrintOrderHistoryEntry[];
   allowed_actions: PrintVendorAction[];
+  /** What the shop's minimum order amount added to the prints' price ("0.00" when it didn't apply). */
+  minimum_charge?: Decimal;
+  /** TheNearByShop cover (order details) and back sheets for delivery and pickup orders; null when they don't apply. */
+  order_sheets?: PrintOrderSheets | null;
+}
+
+export interface PrintOrderSheets {
+  available: boolean;
+  reason: string;
+  cover_url: string;
+  back_url: string;
+  both_url: string;
+  instructions: string;
 }
 
 export interface PrintOrderSummary {
@@ -1139,6 +1366,22 @@ export interface PrintShopSettings {
   turnaround_minutes_max: number;
   max_files_per_order: number;
   max_file_size_mb: number;
+  /** Orders priced below this are charged this much. */
+  minimum_order_amount?: Decimal;
+  sensitive_fee_per_file?: Decimal;
+  sensitive_fee_per_page?: Decimal;
+  /** Print the TheNearByShop cover and back sheets with delivery and pickup orders. */
+  print_order_sheets?: boolean;
+  /** Measure each uploaded page's ink so ink-heavy pages can cost extra (off by default). */
+  check_ink_coverage?: boolean;
+  /** Ink coverage (%) from which a page counts as ink-heavy. A page of text is about 5-10%. */
+  heavy_ink_threshold?: number;
+}
+
+/** From `min_pages` printed pages (on this card, across the order) every page costs `price_per_page`. */
+export interface PrintVolumeTier {
+  min_pages: number;
+  price_per_page: Decimal;
 }
 
 export interface PrintRateCard {
@@ -1149,6 +1392,9 @@ export interface PrintRateCard {
   binding: 'NONE' | 'STAPLED' | 'SPIRAL' | 'HARDBOUND';
   price_per_page: Decimal;
   binding_fee: Decimal;
+  volume_tiers?: PrintVolumeTier[];
+  /** Extra per printed ink-heavy page (images, figures, dark backgrounds). */
+  heavy_page_fee?: Decimal;
   is_active: boolean;
   created_at?: ISODateTime;
 }
@@ -1239,6 +1485,19 @@ export interface ServerNotification {
   created_at: ISODateTime;
 }
 
+/** GET/PATCH /vendor/dashboard/api/notifications/settings/ (each person's own). */
+export interface NotificationSettings {
+  language: string;
+  languages: { code: string; label: string }[];
+  /** The types this person receives; `push` false keeps them in the notification centre only. */
+  types: { type: ServerNotificationType; label: string; hint: string; push: boolean }[];
+}
+
+export interface NotificationSettingsUpdate {
+  language?: string;
+  push?: Partial<Record<ServerNotificationType, boolean>>;
+}
+
 export interface ServerNotificationList {
   count: number;
   next: string | null;
@@ -1323,4 +1582,93 @@ export interface DocumentFiles {
   max_size_mb: number;
   allowed_extensions: string[];
   results: DocumentFile[];
+}
+
+// ─── Team (people besides the owner who log in to this shop) ─────────────────
+
+export type TeamRole = 'owner' | 'manager' | 'staff';
+
+/** What the portal may show this login: GET /vendor/dashboard/api/me/. The API enforces the same split. */
+export type TeamArea =
+  | 'dashboard'
+  | 'orders'
+  | 'pos'
+  | 'bookings'
+  | 'printing'
+  | 'chat'
+  | 'notifications'
+  | 'catalogue'
+  | 'inventory'
+  | 'services'
+  | 'customers'
+  | 'reports'
+  | 'coupons'
+  | 'rewards'
+  | 'store_settings'
+  | 'billing'
+  | 'wallet'
+  | 'team'
+  | 'documents';
+
+export interface TeamMe {
+  role: TeamRole;
+  role_label: string;
+  name: string;
+  phone: string;
+  vendor_id: number;
+  shop_id: number;
+  shop_name: string;
+  areas: TeamArea[];
+}
+
+export interface TeamMember {
+  id: number;
+  name: string;
+  phone: string;
+  role: Exclude<TeamRole, 'owner'>;
+  role_label: string;
+  is_active: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+}
+
+export interface TeamPayload {
+  members: TeamMember[];
+  /** Seats the shop's plan allows (besides the owner). */
+  limit: number;
+  used: number;
+  can_add: boolean;
+}
+
+/** A day or run of days the shop is closed (api-services store/holidays/). */
+export interface ShopHoliday {
+  id: number;
+  start_date: string;
+  end_date: string;
+  note: string;
+}
+
+export interface ShopHolidays {
+  results: ShopHoliday[];
+  max_days: number;
+}
+
+/** The shop's address and map pin (store/location/); only the owner may change it. */
+export interface ShopAddress {
+  address_line1?: string;
+  address_line2?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  pincode?: string;
+  latitude?: string | null;
+  longitude?: string | null;
+  can_edit: boolean;
+}
+
+/** The logged-in user's own contact details (me/contact/). */
+export interface MyContact {
+  phone_number: string;
+  email: string;
+  is_email_verified: boolean;
 }

@@ -23,7 +23,9 @@ import {
   useUpdateProductMutation,
 } from './api';
 import { unitFitsCategory, unitsForCategory } from './units';
-import { BARCODE_TYPES, PRODUCT_TYPES, emptyProduct, MAX_IMAGE_BYTES, productSchema, toFormData, toProductPayload, type ProductFormValues } from './productSchema';
+import { BARCODE_TYPES, PRODUCT_TYPES, emptyProduct, MAX_IMAGE_BYTES, productSchema, toProductPayload, type ProductFormValues } from './productSchema';
+import { compressImage, formatBytes } from '@/utils/imageCompress';
+import { uploadProductImage, type UploadOutcome } from '@/services/upload/productImages';
 
 function fromProduct(p: ProductDetail, barcode: string | null, barcodeType: string | null): ProductFormValues {
   return {
@@ -54,6 +56,7 @@ function fromProduct(p: ProductDetail, barcode: string | null, barcodeType: stri
     net_quantity: str(p.net_quantity),
     net_unit: p.net_unit ? String(p.net_unit) : '',
     tax_percentage: str(p.tax_percentage),
+    price_includes_gst: p.price_includes_gst ?? true,
     weight: str(p.weight),
     length: str(p.length),
     width: str(p.width),
@@ -89,6 +92,10 @@ export function ProductFormPage() {
   const [image, setImage] = useState<File | null>(null);
   const [seoImage, setSeoImage] = useState<File | null>(null);
   const [removeBackground, setRemoveBackground] = useState(false);
+  // Photos are shrunk on the device (≈100–250 KB) before upload so they go up on a slow connection.
+  const [imageNote, setImageNote] = useState<string | null>(null);
+  const [compressing, setCompressing] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const form = useForm<ProductFormValues>({
@@ -115,6 +122,8 @@ export function ProductFormPage() {
   const productType = watch('product_type');
   const categoryId = watch('category');
   const unitId = watch('unit');
+  const includesGst = watch('price_includes_gst');
+  const taxRate = watch('tax_percentage');
   // Units follow the category (its own, else its parent's); every unit when the category sets none.
   const unitChoices = useMemo(
     () => unitsForCategory(categories.data ?? [], units.data ?? [], categoryId, unitId),
@@ -122,11 +131,55 @@ export function ProductFormPage() {
   );
   const originalBarcode = productV2.data?.barcode ?? '';
 
+  /** Compress a chosen photo; returns null (and says why) when it can't be used. */
+  const prepareImage = async (f: File | undefined, which: 'image' | 'seo'): Promise<File | null> => {
+    if (!f) return null;
+    setCompressing(true);
+    try {
+      const out = await compressImage(f);
+      if (out.file.size > MAX_IMAGE_BYTES) {
+        toast.error('Image is larger than 15 MB');
+        return null;
+      }
+      if (which === 'image') {
+        setImageNote(out.compressed ? `Compressed ${formatBytes(out.originalBytes)} → ${formatBytes(out.bytes)}` : formatBytes(out.bytes));
+      }
+      return out.file;
+    } finally {
+      setCompressing(false);
+    }
+  };
+
+  /** Product data is saved first (small and fast); photos follow on their own, and wait on the device if the
+   * connection can't carry them now. */
+  const uploadPhotos = async (id: number, name: string): Promise<UploadOutcome[]> => {
+    const jobs = [
+      ...(image ? [{ field: 'image' as const, file: image, removeBackground }] : []),
+      ...(seoImage ? [{ field: 'seo_image' as const, file: seoImage, removeBackground: false }] : []),
+    ];
+    const outcomes: UploadOutcome[] = [];
+    for (const j of jobs) {
+      setUploadProgress(0);
+      outcomes.push(
+        await uploadProductImage(
+          { productId: id, productName: name, field: j.field, file: j.file, fileName: j.file.name, removeBackground: j.removeBackground },
+          { onProgress: setUploadProgress, delays: [2_000] },
+        ),
+      );
+    }
+    setUploadProgress(null);
+    return outcomes;
+  };
+
   const onSubmit = handleSubmit(async (values) => {
     const payload = toProductPayload(values, !isEdit);
-    const body = image || seoImage ? toFormData(payload, image, { removeBackground, seoImage }) : payload;
     try {
-      const saved = isEdit ? await update({ id: productId, data: body }).unwrap() : await create(body).unwrap();
+      const saved = isEdit ? await update({ id: productId, data: payload }).unwrap() : await create(payload).unwrap();
+      const photos = await uploadPhotos(saved.id, values.name || saved.sku);
+      const queued = photos.some((o) => o.kind === 'queued');
+      const rejected = photos.find((o): o is Extract<UploadOutcome, { kind: 'rejected' }> => o.kind === 'rejected');
+      if (rejected) toast.error('Product saved, but the photo was refused', rejected.reason);
+      else if (queued) toast.warning('Product saved. The photo will upload when your internet is better.', 'You can keep working; it uploads in the background.');
       const barcode = values.barcode?.trim() ?? '';
       if (barcode && barcode !== originalBarcode) {
         try {
@@ -137,7 +190,7 @@ export function ProductFormPage() {
           return;
         }
       }
-      toast.success(
+      if (!queued && !rejected) toast.success(
         isEdit ? 'Product updated' : 'Product created',
         image && removeBackground
           ? `SKU ${saved.sku}. Removing the photo background: the new photo shows in about a minute.`
@@ -169,7 +222,7 @@ export function ProductFormPage() {
   if (isEdit && product.error) return <ErrorState error={product.error} onRetry={product.refetch} />;
   if (isEdit && product.isLoading) return <Skeleton className="h-96 w-full" />;
 
-  const saving = createState.isLoading || updateState.isLoading;
+  const saving = createState.isLoading || updateState.isLoading || uploadProgress !== null || compressing;
 
   return (
     <>
@@ -306,7 +359,16 @@ export function ProductFormPage() {
               <Field label="GST %" error={errors.tax_percentage?.message}>
                 <Input inputMode="decimal" {...register('tax_percentage')} />
               </Field>
-              <span className="hidden sm:block" />
+              <div className="flex flex-col justify-end gap-1 pb-1">
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox {...register('price_includes_gst')} /> Price includes GST
+                </label>
+                <p className="text-xs text-ink-subtle">
+                  {includesGst
+                    ? 'Customers see “Inclusive of GST”.'
+                    : `GST is added at checkout${taxRate ? ` (+ ${taxRate}%)` : ''}.`}
+                </p>
+              </div>
               <Field label="Discount type" error={errors.discount_type?.message}>
                 <Select {...register('discount_type')}>
                   <option value="">No discount</option>
@@ -442,19 +504,17 @@ export function ProductFormPage() {
                 ) : (
                   <ImagePlus className="h-8 w-8 text-ink-subtle" aria-hidden />
                 )}
-                <span className="text-sm text-ink-muted">{image ? image.name : 'Choose an image (JPG/PNG/WebP, max 15 MB)'}</span>
+                <span className="text-sm text-ink-muted">
+                  {compressing ? 'Making the photo smaller…' : image ? (imageNote ?? image.name) : 'Choose an image (JPG/PNG/WebP)'}
+                </span>
                 <input
                   type="file"
                   aria-label="Product photo"
                   accept="image/jpeg,image/png,image/webp"
                   className="sr-only"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f && f.size > MAX_IMAGE_BYTES) {
-                      toast.error('Image is larger than 15 MB');
-                      return;
-                    }
-                    setImage(f ?? null);
+                  onChange={async (e) => {
+                    const f = await prepareImage(e.target.files?.[0], 'image');
+                    if (f) setImage(f);
                   }}
                 />
               </label>
@@ -474,7 +534,10 @@ export function ProductFormPage() {
                   </span>
                 </span>
               </label>
-              <p className="mt-2 text-xs text-ink-subtle">Photos are saved as WebP under 250 KB.</p>
+              <p className="mt-2 text-xs text-ink-subtle">
+                Photos are made smaller on your phone before upload (under 250 KB), so they go up even on slow internet. If the
+                connection drops, the photo waits on this device and uploads by itself later.
+              </p>
               <div className="mt-4 border-t border-line pt-3">
                 <p className="text-sm font-medium">SEO / social image</p>
                 <p className="mb-2 text-xs text-ink-muted">Shown when the product is shared. Optional.</p>
@@ -486,13 +549,9 @@ export function ProductFormPage() {
                   aria-label="SEO / social image"
                   accept="image/jpeg,image/png,image/webp"
                   className="block w-full text-xs file:mr-2 file:rounded-md file:border file:border-line file:bg-surface file:px-2 file:py-1"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f && f.size > MAX_IMAGE_BYTES) {
-                      toast.error('Image is larger than 15 MB');
-                      return;
-                    }
-                    setSeoImage(f ?? null);
+                  onChange={async (e) => {
+                    const f = await prepareImage(e.target.files?.[0], 'seo');
+                    if (f) setSeoImage(f);
                   }}
                 />
               </div>
@@ -514,7 +573,7 @@ export function ProductFormPage() {
           </Card>
           <div className="flex gap-2">
             <Button type="submit" className="flex-1" loading={saving}>
-              {isEdit ? 'Save changes' : 'Create product'}
+              {uploadProgress !== null ? `Uploading photo ${Math.round(uploadProgress * 100)}%` : isEdit ? 'Save changes' : 'Create product'}
             </Button>
             <Button type="button" variant="outline" onClick={() => navigate('/products')}>
               Cancel

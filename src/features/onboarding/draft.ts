@@ -1,6 +1,7 @@
 import { toIndianE164 } from '@/utils/phone';
+import { mapsLink } from './geocode';
 
-export type StepId = 'phone' | 'business' | 'categories' | 'address' | 'service' | 'documents' | 'review';
+export type StepId = 'phone' | 'business' | 'categories' | 'address' | 'storefront' | 'service' | 'documents' | 'review';
 
 export const IFSC_PATTERN = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 
@@ -31,10 +32,21 @@ export interface OnboardingDraft {
   accountNumber: string;
   ifsc: string;
   upiId: string;
-  shopHours: { day_of_week: number; start_time: string; end_time: string; open: boolean }[];
+  /** Opening hours, for every vendor (customers see them on the storefront). */
+  shopHours: ShopHour[];
+  /** Storefront photos, already compressed on the device; optional. */
+  logo: File | null;
+  coverImage: File | null;
   employees: { client_id: string; full_name: string; phone: string; role: string; specialties: string }[];
   files: Record<FileKey, File[]>;
   acceptTerms: boolean;
+}
+
+export interface ShopHour {
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  open: boolean;
 }
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -64,10 +76,12 @@ export function validateStep(step: StepId, d: OnboardingDraft): Record<string, s
     if (!d.state.trim()) e.state = 'Required.';
     if (!/^\d{6}$/.test(d.zipCode)) e.zipCode = 'Enter a 6-digit PIN code.';
   }
-  if ((step === 'service' || all) && d.businessType !== 'product') {
+  if (step === 'storefront' || all) {
     const open = d.shopHours.filter((h) => h.open);
     if (open.length === 0) e.shopHours = 'Select at least one day your shop is open.';
     else if (open.some((h) => !h.start_time || !h.end_time || h.start_time >= h.end_time)) e.shopHours = 'Closing time must be after opening time.';
+  }
+  if ((step === 'service' || all) && d.businessType !== 'product') {
     if (d.employees.length === 0) e.employees = 'Add at least one employee with a mobile number.';
     else if (d.employees.some((x) => !x.full_name.trim() || !/^\+?\d{10,15}$/.test(x.phone.replace(/\s/g, '')))) e.employees = 'Each employee needs a name and a valid mobile number.';
   }
@@ -88,7 +102,10 @@ export function validateStep(step: StepId, d: OnboardingDraft): Record<string, s
   return e;
 }
 
-export function buildApplicationFormData(d: OnboardingDraft): FormData {
+const openHours = (d: OnboardingDraft) => d.shopHours.filter((h) => h.open).map(({ day_of_week, start_time, end_time }) => ({ day_of_week, start_time, end_time }));
+
+/** @param attributionToken BDE referral (`?ref=`) that credits the BDE who brought this vendor. */
+export function buildApplicationFormData(d: OnboardingDraft, attributionToken?: string): FormData {
   const fd = new FormData();
   fd.append('vendor_name', d.vendorName.trim());
   fd.append('email', d.email.trim());
@@ -104,6 +121,7 @@ export function buildApplicationFormData(d: OnboardingDraft): FormData {
   if (d.latitude && d.longitude) {
     fd.append('latitude', d.latitude);
     fd.append('longitude', d.longitude);
+    fd.append('google_maps_link', mapsLink(d.latitude, d.longitude));
   }
   d.categoryIds.forEach((id) => fd.append('category_ids', String(id)));
   const account = d.accountNumber.replace(/\s/g, '');
@@ -114,11 +132,11 @@ export function buildApplicationFormData(d: OnboardingDraft): FormData {
     fd.append('ifsc_code', d.ifsc.trim().toUpperCase());
   }
   if (d.upiId.trim()) fd.append('upi_id', d.upiId.trim());
+  fd.append('shop_hours_payload', JSON.stringify(openHours(d)));
+  if (d.logo) fd.append('logo', d.logo);
+  if (d.coverImage) fd.append('cover_image', d.coverImage);
+  if (attributionToken) fd.append('attribution_token', attributionToken);
   if (d.businessType !== 'product') {
-    fd.append(
-      'shop_hours_payload',
-      JSON.stringify(d.shopHours.filter((h) => h.open).map(({ day_of_week, start_time, end_time }) => ({ day_of_week, start_time, end_time }))),
-    );
     fd.append(
       'employees_payload',
       JSON.stringify(
@@ -128,7 +146,7 @@ export function buildApplicationFormData(d: OnboardingDraft): FormData {
           phone: x.phone.replace(/\s/g, ''),
           role: x.role.trim(),
           specialties: x.specialties.trim(),
-          availability: d.shopHours.filter((h) => h.open).map(({ day_of_week, start_time, end_time }) => ({ day_of_week, start_time, end_time })),
+          availability: openHours(d),
         })),
       ),
     );

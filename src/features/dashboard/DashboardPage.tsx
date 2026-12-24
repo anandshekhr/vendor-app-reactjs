@@ -21,7 +21,7 @@ import {
   Wrench,
   type LucideIcon,
 } from 'lucide-react';
-import { Card, CardBody, CardHeader, Button } from '@/components/ui';
+import { Card, CardBody, CardHeader, Button, Input } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StatCard } from '@/components/layout/StatCard';
 import { BarsChart, TrendChart } from '@/components/charts/Charts';
@@ -29,7 +29,6 @@ import { DataTable } from '@/components/tables/DataTable';
 import { StatusBadge } from '@/components/feedback/StatusBadge';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { EmptyState } from '@/components/feedback/EmptyState';
-import { BackendGap } from '@/components/feedback/BackendGap';
 import { useCapabilities } from '@/hooks/useCapabilities';
 import { useAppDispatch, useAppSelector } from '@/hooks/store';
 import { notificationsAdded } from '@/features/notifications/notificationsSlice';
@@ -38,7 +37,9 @@ import { useListOrdersQuery } from '@/features/orders/api';
 import { useListBookingsQuery } from '@/features/bookings/api';
 import { formatCurrency, formatDateTime, formatNumber, formatTime } from '@/utils/format';
 import { useGetDashboardQuery, useGetServiceDashboardQuery } from './api';
-import { sliceDailySales, sumSeries, RANGE_OPTIONS, type RangeKey } from './range';
+import { useGetReportSummaryQuery } from '@/features/reports/api';
+import type { ReportSummary } from '@/types/api';
+import { rangeDates, reportSeries, sumSeries, RANGE_OPTIONS, type RangeKey } from './range';
 
 interface QuickAction {
   label: string;
@@ -81,35 +82,127 @@ function QuickActions() {
   );
 }
 
-function RangePicker({ value, onChange }: { value: RangeKey; onChange: (r: RangeKey) => void }) {
+function RangePicker({
+  value,
+  onChange,
+  custom,
+  onCustomChange,
+}: {
+  value: RangeKey;
+  onChange: (r: RangeKey) => void;
+  custom: { from: string; to: string };
+  onCustomChange: (c: { from: string; to: string }) => void;
+}) {
   return (
-    <div className="flex flex-wrap items-center gap-1 rounded-md border border-line bg-surface p-0.5" role="group" aria-label="Chart date range">
-      {RANGE_OPTIONS.map((opt) => (
-        <button
-          key={opt.key}
-          type="button"
-          disabled={!opt.supported}
-          title={opt.supported ? undefined : 'Requires a date-range analytics endpoint (API_MAPPING G-4)'}
-          onClick={() => onChange(opt.key)}
-          aria-pressed={value === opt.key}
-          className={`rounded px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-            value === opt.key ? 'bg-brand-600 text-white' : 'text-ink-muted hover:bg-ink/5'
-          }`}
-        >
-          {opt.label}
-        </button>
-      ))}
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center gap-1 rounded-md border border-line bg-surface p-0.5" role="group" aria-label="Chart date range">
+        {RANGE_OPTIONS.map((opt) => (
+          <button
+            key={opt.key}
+            type="button"
+            onClick={() => onChange(opt.key)}
+            aria-pressed={value === opt.key}
+            className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+              value === opt.key ? 'bg-brand-600 text-white' : 'text-ink-muted hover:bg-ink/5'
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+      {value === 'custom' && (
+        <div className="flex items-center gap-1 text-xs">
+          <Input type="date" aria-label="From" className="h-8 w-36 text-xs" value={custom.from} max={custom.to} onChange={(e) => onCustomChange({ ...custom, from: e.target.value })} />
+          <span className="text-ink-subtle">to</span>
+          <Input type="date" aria-label="To" className="h-8 w-36 text-xs" value={custom.to} min={custom.from} onChange={(e) => onCustomChange({ ...custom, to: e.target.value })} />
+        </div>
+      )}
     </div>
+  );
+}
+
+const METHOD_LABEL: Record<string, string> = { cash: 'Cash', upi: 'UPI', card: 'Card', online: 'Online', wallet: 'Wallet', cod: 'Cash on delivery' };
+
+/** Best sellers and payment methods for the chart's range (delivered orders), from the same report. */
+function SalesBreakdown({ report, loading }: { report?: ReportSummary; loading: boolean }) {
+  const top = report?.top_products.slice(0, 5) ?? [];
+  const methods = report?.payment_methods ?? [];
+  const methodTotal = methods.reduce((s, m) => s + (Number(m.amount) || 0), 0);
+  return (
+    <Card>
+      <CardHeader title="Best sellers & payment methods" description="Delivered orders in the chart's range" actions={<Link to="/reports" className="text-xs font-medium text-brand-700 hover:underline">Reports</Link>} />
+      <CardBody className="space-y-4">
+        {loading && !report ? (
+          <div className="h-40 animate-pulse rounded bg-ink/5" />
+        ) : (
+          <>
+            <section aria-label="Best sellers">
+              <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-ink-subtle">Best sellers</h3>
+              {top.length ? (
+                <ol className="divide-y divide-line text-sm">
+                  {top.map((p, i) => (
+                    <li key={`${p.product_id}-${p.name}`} className="flex items-center justify-between gap-3 py-1.5">
+                      <span className="min-w-0 truncate">
+                        <span className="mr-1.5 text-ink-subtle">{i + 1}.</span>
+                        {p.name}
+                      </span>
+                      <span className="shrink-0 tabular text-ink-muted">
+                        {formatNumber(p.quantity)} sold · <span className="font-medium text-ink">{formatCurrency(p.revenue)}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-sm text-ink-muted">No sales in this range.</p>
+              )}
+            </section>
+            <section aria-label="Payment methods">
+              <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-ink-subtle">Payment methods</h3>
+              {methods.length ? (
+                <ul className="space-y-1.5 text-sm">
+                  {methods.map((m) => {
+                    const share = methodTotal ? Math.round(((Number(m.amount) || 0) / methodTotal) * 100) : 0;
+                    return (
+                      <li key={m.method}>
+                        <div className="flex justify-between gap-3">
+                          <span>{METHOD_LABEL[m.method.toLowerCase()] ?? m.method}</span>
+                          <span className="tabular text-ink-muted">
+                            {formatNumber(m.count)} order{m.count === 1 ? '' : 's'} · <span className="font-medium text-ink">{formatCurrency(m.amount)}</span>
+                          </span>
+                        </div>
+                        <div className="mt-1 h-1.5 rounded-full bg-ink/5" aria-hidden>
+                          <div className="h-1.5 rounded-full bg-brand-500" style={{ width: `${share}%` }} />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-sm text-ink-muted">No payments in this range.</p>
+              )}
+            </section>
+          </>
+        )}
+      </CardBody>
+    </Card>
   );
 }
 
 function ProductDashboard() {
   const navigate = useNavigate();
   const [range, setRange] = useState<RangeKey>('14d');
+  const [custom, setCustom] = useState(() => rangeDates('30d', { from: '', to: '' }));
   const { data, isLoading, error, refetch } = useGetDashboardQuery();
   const orders = useListOrdersQuery({ page: 1 });
   const stats = data?.stats;
-  const series = useMemo(() => sliceDailySales(data?.daily_sales ?? [], range), [data, range]);
+  // Team members: staff don't see revenue, and the wallet is the owner's (the API leaves those fields null).
+  const { can } = useCapabilities();
+  const showRevenue = can('reports');
+  const showWallet = can('wallet');
+  const dates = rangeDates(range, custom);
+  const datesValid = Boolean(dates.from && dates.to && dates.from <= dates.to);
+  const report = useGetReportSummaryQuery(dates, { skip: !showRevenue || !datesValid });
+  const series = useMemo(() => reportSeries(report.data?.daily ?? []), [report.data]);
   const seriesTotal = sumSeries(series);
   const dispatch = useAppDispatch();
   const lowStock = stats?.low_stock_products ?? 0;
@@ -129,8 +222,12 @@ function ProductDashboard() {
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <StatCard label="Revenue today" value={formatCurrency(stats?.revenue_today)} icon={<IndianRupee className="h-4 w-4" />} loading={isLoading} hint="Delivered orders" />
-        <StatCard label="Revenue this month" value={formatCurrency(stats?.revenue_month)} icon={<IndianRupee className="h-4 w-4" />} loading={isLoading} />
+        {showRevenue && (
+          <>
+            <StatCard label="Revenue today" value={formatCurrency(stats?.revenue_today)} icon={<IndianRupee className="h-4 w-4" />} loading={isLoading} hint="Delivered orders" />
+            <StatCard label="Revenue this month" value={formatCurrency(stats?.revenue_month)} icon={<IndianRupee className="h-4 w-4" />} loading={isLoading} />
+          </>
+        )}
         <StatCard label="Total orders" value={formatNumber(stats?.total_orders)} icon={<ClipboardList className="h-4 w-4" />} loading={isLoading} to="/orders" />
         <StatCard
           label="Pending orders"
@@ -143,8 +240,23 @@ function ProductDashboard() {
         />
         <StatCard label="Completed" value={formatNumber(stats?.completed_orders)} icon={<CheckCircle2 className="h-4 w-4" />} loading={isLoading} />
         <StatCard label="Cancelled / rejected" value={formatNumber(stats?.cancelled_orders)} icon={<Ban className="h-4 w-4" />} loading={isLoading} />
-        <StatCard label="Wallet balance" value={formatCurrency(stats?.wallet_balance)} icon={<Wallet className="h-4 w-4" />} loading={isLoading} to="/wallet" />
-        <StatCard label="Pending payout" value={formatCurrency(stats?.pending_payout)} icon={<ArrowDownToLine className="h-4 w-4" />} loading={isLoading} to="/wallet/withdrawals" hint="Withdrawals in progress" />
+        {showWallet && (
+          <>
+            <StatCard label="Wallet balance" value={formatCurrency(stats?.wallet_balance)} icon={<Wallet className="h-4 w-4" />} loading={isLoading} to="/wallet" />
+            <StatCard label="Pending payout" value={formatCurrency(stats?.pending_payout)} icon={<ArrowDownToLine className="h-4 w-4" />} loading={isLoading} to="/wallet/withdrawals" hint="Withdrawals in progress" />
+          </>
+        )}
+        {can('chat') && stats?.unread_messages !== undefined && (
+          <StatCard
+            label="Unread messages"
+            value={formatNumber(stats.unread_messages)}
+            icon={<MessageSquare className="h-4 w-4" />}
+            loading={isLoading}
+            to="/chat"
+            tone={stats.unread_messages > 0 ? 'warning' : 'neutral'}
+            hint={stats.unread_conversations ? `${formatNumber(stats.unread_conversations)} conversation${stats.unread_conversations === 1 ? '' : 's'}` : 'From customers'}
+          />
+        )}
         <StatCard label="Products" value={formatNumber(stats?.total_products)} icon={<Package className="h-4 w-4" />} loading={isLoading} to="/products" />
         <StatCard
           label="Low stock"
@@ -159,14 +271,24 @@ function ProductDashboard() {
       <QuickActions />
 
       <div className="grid gap-5 xl:grid-cols-3">
+        {showRevenue && (
         <Card className="xl:col-span-2">
           <CardHeader
             title="Revenue trend"
-            description={`Delivered order revenue · ${formatCurrency(seriesTotal)} in range`}
-            actions={<RangePicker value={range} onChange={setRange} />}
+            description={`Delivered orders, by the day placed · ${formatCurrency(seriesTotal)} in range`}
+            actions={<RangePicker value={range} onChange={setRange} custom={custom} onCustomChange={setCustom} />}
           />
-          <CardBody>{isLoading ? <div className="h-[240px] animate-pulse rounded bg-ink/5" /> : <TrendChart data={series} xKey="label" yKey="total" />}</CardBody>
+          <CardBody>
+            {report.error ? (
+              <ErrorState error={report.error} onRetry={report.refetch} />
+            ) : report.isFetching && !report.data ? (
+              <div className="h-[240px] animate-pulse rounded bg-ink/5" />
+            ) : (
+              <TrendChart data={series} xKey="label" yKey="total" />
+            )}
+          </CardBody>
         </Card>
+        )}
         <Card>
           <CardHeader title="Orders by category" description="Top categories, all time" />
           <CardBody>
@@ -208,17 +330,7 @@ function ProductDashboard() {
             ]}
           />
         </Card>
-        <Card>
-          <CardHeader title="Not yet available" />
-          <CardBody className="space-y-2">
-            <BackendGap gap="G-4" title="Best sellers & payment methods">
-              Needs a date-range reports endpoint.
-            </BackendGap>
-            <BackendGap gap="G-13" title="Unread customer messages">
-              Chat has no unread counts yet.
-            </BackendGap>
-          </CardBody>
-        </Card>
+        {showRevenue && <SalesBreakdown report={report.data} loading={report.isFetching} />}
       </div>
     </div>
   );
@@ -230,6 +342,7 @@ function ServiceDashboard() {
   const main = useGetDashboardQuery();
   const upcoming = useListBookingsQuery({ status: 'SCHEDULED', page: 1 });
   const d = svc.data;
+  const { can } = useCapabilities();
 
   if (svc.error) return <ErrorState error={svc.error} onRetry={svc.refetch} />;
 
@@ -261,9 +374,15 @@ function ServiceDashboard() {
           loading={svc.isLoading}
           to="/employees"
         />
-        <StatCard label="Wallet balance" value={formatCurrency(d?.wallet_balance)} icon={<Wallet className="h-4 w-4" />} loading={svc.isLoading} to="/wallet" />
-        <StatCard label="Pending payout" value={formatCurrency(main.data?.stats.pending_payout)} icon={<ArrowDownToLine className="h-4 w-4" />} loading={main.isLoading} to="/wallet/withdrawals" />
-        <StatCard label="Revenue this month" value={formatCurrency(main.data?.stats.revenue_month)} icon={<IndianRupee className="h-4 w-4" />} loading={main.isLoading} hint="Delivered orders only" />
+        {can('wallet') && (
+          <>
+            <StatCard label="Wallet balance" value={formatCurrency(d?.wallet_balance)} icon={<Wallet className="h-4 w-4" />} loading={svc.isLoading} to="/wallet" />
+            <StatCard label="Pending payout" value={formatCurrency(main.data?.stats.pending_payout)} icon={<ArrowDownToLine className="h-4 w-4" />} loading={main.isLoading} to="/wallet/withdrawals" />
+          </>
+        )}
+        {can('reports') && (
+          <StatCard label="Revenue this month" value={formatCurrency(main.data?.stats.revenue_month)} icon={<IndianRupee className="h-4 w-4" />} loading={main.isLoading} hint="Delivered orders only" />
+        )}
       </div>
 
       <QuickActions />

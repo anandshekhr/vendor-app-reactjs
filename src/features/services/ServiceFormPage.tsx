@@ -4,10 +4,10 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Trash2 } from 'lucide-react';
-import { Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Field, Input, Select, Skeleton } from '@/components/ui';
+import { Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Field, Input, Select, Skeleton, Textarea } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ErrorState } from '@/components/feedback/ErrorState';
-import { BackendGap } from '@/components/feedback/BackendGap';
+import { ServicePhotos } from './ServicePhotos';
 import { useToast } from '@/hooks/useToast';
 import { titleCase } from '@/utils/format';
 import { useCreateShopServiceMutation, useDeleteShopServiceMutation, useGetShopServiceQuery, useListCatalogServicesQuery, useUpdateShopServiceMutation } from './api';
@@ -22,6 +22,8 @@ const schema = z
     minimum_price: optionalMoney,
     estimated_duration_minutes: z.string().trim().refine((v) => v === '' || (/^\d+$/.test(v) && Number(v) > 0 && Number(v) <= 1440), 'Minutes between 1 and 1440'),
     service_radius_km: z.string().trim().refine((v) => v === '' || /^\d+(\.\d{1,2})?$/.test(v), 'Enter distance in km'),
+    custom_name: z.string().trim().max(120, 'At most 120 characters'),
+    custom_description: z.string().trim().max(2000, 'At most 2000 characters'),
     is_available: z.boolean(),
   })
   .refine((v) => v.minimum_price === '' || Number(v.minimum_price) <= Number(v.base_price), { path: ['minimum_price'], message: 'Minimum price cannot exceed the starting price' });
@@ -43,7 +45,7 @@ export function ServiceFormPage() {
   const [cover, setCover] = useState<File | null>(null);
   const { register, handleSubmit, formState, reset, watch } = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { service: '', base_price: '', minimum_price: '', estimated_duration_minutes: '', service_radius_km: '', is_available: true },
+    defaultValues: { service: '', base_price: '', minimum_price: '', estimated_duration_minutes: '', service_radius_km: '', custom_name: '', custom_description: '', is_available: true },
   });
 
   useEffect(() => {
@@ -55,6 +57,8 @@ export function ServiceFormPage() {
         minimum_price: s.minimum_price != null ? String(s.minimum_price) : '',
         estimated_duration_minutes: s.estimated_duration_minutes != null ? String(s.estimated_duration_minutes) : '',
         service_radius_km: s.service_radius_km != null ? String(s.service_radius_km) : '',
+        custom_name: s.custom_name ?? '',
+        custom_description: s.custom_description ?? '',
         is_available: s.is_available,
       });
   }, [existing.data, reset]);
@@ -69,6 +73,9 @@ export function ServiceFormPage() {
       estimated_duration_minutes: v.estimated_duration_minutes ? Number(v.estimated_duration_minutes) : null,
       service_radius_km: v.service_radius_km || null,
       is_available: v.is_available,
+      // Older servers ignore these; newer ones show them to customers instead of the catalogue's.
+      custom_name: v.custom_name,
+      custom_description: v.custom_description,
     };
     let body: Record<string, unknown> | FormData = payload;
     if (cover) {
@@ -95,7 +102,7 @@ export function ServiceFormPage() {
     <>
       <PageHeader
         backTo="/services"
-        title={isEdit ? selected?.name ?? 'Edit service' : 'Add service'}
+        title={isEdit ? existing.data?.custom_name || selected?.name || 'Edit service' : 'Add service'}
         actions={
           isEdit ? (
             <Button variant="outline" leftIcon={<Trash2 className="h-4 w-4" />} onClick={() => setConfirmDelete(true)}>
@@ -136,7 +143,17 @@ export function ServiceFormPage() {
             <Field label="Service radius (km)" error={e.service_radius_km?.message} hint="For home services.">
               <Input inputMode="decimal" {...register('service_radius_km')} />
             </Field>
-            <BackendGap gap="G-10" title="Custom service names, descriptions and per-service images other than a cover are managed in the catalogue" className="sm:col-span-2" />
+            <Field
+              label="Name shown to customers"
+              error={e.custom_name?.message}
+              className="sm:col-span-2"
+              hint={`Leave empty to use the catalogue name${selected ? ` (“${selected.name}”)` : ''}.`}
+            >
+              <Input {...register('custom_name')} maxLength={120} placeholder={selected?.name} />
+            </Field>
+            <Field label="Description shown to customers" error={e.custom_description?.message} className="sm:col-span-2" hint="What's included, how long it takes, what to bring. Leave empty to use the catalogue description.">
+              <Textarea rows={4} {...register('custom_description')} maxLength={2000} placeholder={selected?.short_description || selected?.description || undefined} />
+            </Field>
           </CardBody>
         </Card>
         <div className="space-y-5">
@@ -147,8 +164,10 @@ export function ServiceFormPage() {
               {(cover || existing.data?.cover_image) && (
                 <img src={cover ? URL.createObjectURL(cover) : existing.data!.cover_image!} alt="Cover" className="mt-3 max-h-40 rounded object-cover" />
               )}
+              {!isEdit && <p className="mt-2 text-xs text-ink-muted">You can add more photos once the service is saved.</p>}
             </CardBody>
           </Card>
+          {isEdit && existing.data?.images !== undefined && <ServicePhotos serviceId={serviceId} images={existing.data.images} />}
           <Card>
             <CardBody>
               <label className="flex items-center gap-2 text-sm">

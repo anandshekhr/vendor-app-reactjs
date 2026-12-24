@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Copy, Download, ExternalLink, Plus, Printer, QrCode } from 'lucide-react';
+import { Copy, Download, ExternalLink, ImageDown, Plus, Printer, QrCode } from 'lucide-react';
 import { Badge, Button, Card, CardBody, CardHeader, Dialog, Field, Input, Skeleton } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { ErrorState } from '@/components/feedback/ErrorState';
-import { BackendGap } from '@/components/feedback/BackendGap';
 import { useAppSelector } from '@/hooks/store';
 import { useToast } from '@/hooks/useToast';
 import { isApiError } from '@/services/api/errors';
@@ -14,15 +13,8 @@ import type { ShopQrCode } from '@/types/api';
 import { useCreateShopQrMutation, useGetShopQrQuery } from './api';
 import { QrCard } from './QrCard';
 import { useQrDesign } from './qrDesign';
+import { canvasToBlob, renderCardCanvas, safeFilename, saveFile, svgBlobFromDataUri, type SaveResult } from './qrExport';
 
-function downloadDataUri(uri: string, filename: string) {
-  const a = document.createElement('a');
-  a.href = uri;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-}
 
 export function QrPage() {
   const toast = useToast();
@@ -45,6 +37,33 @@ export function QrPage() {
     }
   };
 
+  const [saving, setSaving] = useState<string | null>(null);
+  const saved = (result: SaveResult, what: string) => {
+    if (result === 'downloaded') toast.success(`${what} downloaded`, 'Find it in your Downloads.');
+  };
+
+  /** The printable card as a 300 dpi PNG: opens in any gallery, prints from the phone, or send it to a print shop. */
+  const saveImage = async (c: ShopQrCode) => {
+    setSaving(c.code);
+    try {
+      const canvas = await renderCardCanvas({ shopName, qrSvg: c.qr_svg, code: c.code, tableNumber: c.table_number, design });
+      const blob = await canvasToBlob(canvas, 'image/png');
+      saved(await saveFile(blob, `${safeFilename(shopName)}-${c.code}-qr.png`), 'QR card');
+    } catch (err) {
+      toast.error('Could not save the QR card', err);
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const saveSvg = async (c: ShopQrCode) => {
+    try {
+      saved(await saveFile(svgBlobFromDataUri(c.qr_svg), `${safeFilename(shopName)}-${c.code}.svg`), 'QR code SVG');
+    } catch (err) {
+      toast.error('Could not save the SVG', err);
+    }
+  };
+
   const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -59,9 +78,9 @@ export function QrPage() {
       return (
         <>
           <PageHeader title="Shop QR code" />
-          <BackendGap gap="QR" title="Your API server does not have the shop QR endpoint yet">
-            Deploy the api-services vendor-portal update (<span className="font-mono">/vendor/dashboard/api/store/qr/</span>) to create and print QR codes here.
-          </BackendGap>
+          <Card>
+            <CardBody className="text-sm text-ink-muted">Shop QR codes aren’t available right now. Please try again later, or contact support if this continues.</CardBody>
+          </Card>
         </>
       );
     }
@@ -138,8 +157,11 @@ export function QrPage() {
                       Print
                     </Button>
                   </Link>
-                  <Button size="sm" variant="outline" leftIcon={<Download className="h-3.5 w-3.5" />} onClick={() => downloadDataUri(c.qr_svg, `${shopName || 'shop'}-${c.code}.svg`)}>
-                    Download SVG
+                  <Button size="sm" variant="outline" leftIcon={<ImageDown className="h-3.5 w-3.5" />} loading={saving === c.code} onClick={() => void saveImage(c)}>
+                    Save image
+                  </Button>
+                  <Button size="sm" variant="ghost" leftIcon={<Download className="h-3.5 w-3.5" />} onClick={() => void saveSvg(c)} title="The QR code alone, as a vector file for print shops">
+                    SVG
                   </Button>
                   <Button size="sm" variant="ghost" leftIcon={<Copy className="h-3.5 w-3.5" />} onClick={() => copy(c.scan_url)}>
                     Copy link

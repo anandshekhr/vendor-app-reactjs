@@ -13,8 +13,23 @@ export interface DeliveryStageInfo {
  * today (API_MAPPING G-6). Partner identity, assignment acceptance, ETA and live location are not derivable and are
  * never guessed.
  */
-export function deliveryStage(status: VendorOrderStatus, source?: 'online' | 'pos'): DeliveryStageInfo {
+export function deliveryStage(status: VendorOrderStatus, source?: 'online' | 'pos', byShop = false): DeliveryStageInfo {
   if (source === 'pos') return { stage: 'in_store', label: 'In-store sale', description: 'Handed over at the counter.' };
+  if (byShop) {
+    switch (status) {
+      case 'created':
+      case 'accepted':
+      case 'preparing':
+      case 'processing':
+        return { stage: 'not_ready', label: 'Preparing', description: 'You deliver this order. Mark it out for delivery when it leaves the shop.' };
+      case 'ready-for-pickup':
+        return { stage: 'awaiting_pickup', label: 'Ready', description: 'You deliver this order. Mark it out for delivery when it leaves the shop.' };
+      case 'out-for-delivery':
+        return { stage: 'in_transit', label: 'In transit', description: 'Your delivery person is on the way. Mark it delivered once the customer has it.' };
+      default:
+        break;
+    }
+  }
   switch (status) {
     case 'created':
     case 'accepted':
@@ -42,7 +57,8 @@ export const DELIVERY_STEPS: { stage: DeliveryStage; label: string }[] = [
 ];
 
 /** Labels/tones for the delivery-platform rider-search state (api-services vendor_delivery.VendorDeliveryState). */
-export const DELIVERY_STATE_INFO: Record<DeliveryState, { label: string; tone: 'neutral' | 'info' | 'warning' | 'success' | 'danger' | 'purple'; description: string }> = {
+export const DELIVERY_STATE_INFO: Record<DeliveryState, { label: string; tone: 'neutral' | 'brand' | 'info' | 'warning' | 'success' | 'danger' | 'purple'; description: string }> = {
+  shop: { label: 'Your delivery', tone: 'brand', description: 'Your shop delivers this order. No TheNearByShop rider is requested.' },
   not_requested: { label: 'Not requested', tone: 'neutral', description: 'A rider is requested when the order is marked ready for pickup.' },
   starting: { label: 'Requesting rider', tone: 'info', description: 'The delivery request is being created.' },
   searching: { label: 'Searching for rider', tone: 'info', description: 'Looking for an available rider near your shop.' },

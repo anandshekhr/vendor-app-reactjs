@@ -1,4 +1,5 @@
 import { api } from '@/services/api';
+import { clients } from '@/services/api/client';
 import type { Paginated } from '@/services/api/pagination';
 import type {
   PrintDocumentLink,
@@ -37,6 +38,10 @@ const action = (path: string) => ({
 
 export const printingApi = api.injectEndpoints({
   endpoints: (build) => ({
+    getCounterQr: build.query<PrintCounterQr, void>({
+      query: () => ({ url: `${BASE}/counter-qr/` }),
+      providesTags: ['PrintSettings'],
+    }),
     listPrintStations: build.query<PrintStation[], void>({
       query: () => ({ url: `${BASE}/stations/` }),
       providesTags: ['PrintStations'],
@@ -134,6 +139,26 @@ export const printingApi = api.injectEndpoints({
   }),
 });
 
+/** The shop's counter QR: customers who scan it at the shop order from the web app and may pay in cash. */
+export interface PrintCounterQr {
+  url: string;
+  accepts_cash: boolean;
+  png_url: string;
+  poster_url: string;
+}
+
+/** The counter QR as a PNG image or an A5 poster PDF, fetched with the vendor's login. */
+export async function fetchCounterQr(kind: 'png' | 'pdf'): Promise<Blob> {
+  const res = await clients.main.get<Blob>(`${BASE}/counter-qr/`, { params: { download: kind }, responseType: 'blob' });
+  return res.data;
+}
+
+/** An order sheet PDF (cover, back or both), fetched with the vendor's login. */
+export async function fetchOrderSheet(url: string): Promise<Blob> {
+  const res = await clients.main.get<Blob>(url, { responseType: 'blob', headers: { Accept: 'application/pdf' } });
+  return res.data;
+}
+
 export interface PrintAgentRelease {
   version: string;
   size: number;
@@ -143,6 +168,7 @@ export interface PrintAgentRelease {
 }
 
 export const {
+  useGetCounterQrQuery,
   usePrintAgentReleaseQuery,
   useListPrintStationsQuery,
   useSavePrintStationMutation,

@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Button, Dialog, Field, Input } from '@/components/ui';
 import { useAppSelector } from '@/hooks/store';
+import { useDebounce } from '@/hooks/useDebounce';
 import { useToast } from '@/hooks/useToast';
 import { MOCK_RAZORPAY_KEY, payWithRazorpay } from '@/services/payments/razorpay';
 import { formatCurrency } from '@/utils/format';
-import { useInitiateRechargeMutation, useVerifyRechargeMutation } from './api';
+import { useGetRechargeQuoteQuery, useInitiateRechargeMutation, useVerifyRechargeMutation, type RechargeQuote } from './api';
 
 const MIN = 10;
 const MAX = 100000;
@@ -26,6 +27,11 @@ export function AddMoneyDialog({ open, onClose, suggested }: { open: boolean; on
   const [initiate] = useInitiateRechargeMutation();
   const [verify] = useVerifyRechargeMutation();
   const error = amount ? validateRechargeAmount(amount) : null;
+  // The charges come from the server (its rates); an older API without the quote just shows the amount.
+  const quoted = useDebounce(amount.trim(), 300);
+  const quoteReady = Boolean(quoted) && !validateRechargeAmount(quoted) && quoted === amount.trim();
+  const { data: quote, isFetching: quoting } = useGetRechargeQuoteQuery(quoted, { skip: !quoted || Boolean(validateRechargeAmount(quoted)) });
+  const shown = quoteReady && quote && quote.wallet_amount && Number(quote.wallet_amount) === Number(quoted) ? quote : null;
 
   const pay = async () => {
     if (validateRechargeAmount(amount)) return;
@@ -68,8 +74,8 @@ export function AddMoneyDialog({ open, onClose, suggested }: { open: boolean; on
           <Button variant="outline" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button onClick={pay} loading={busy} disabled={!amount || Boolean(error)}>
-            {amount && !error ? `Pay ${formatCurrency(amount)}` : 'Pay'}
+          <Button onClick={pay} loading={busy} disabled={!amount || Boolean(error) || (quoting && !shown)}>
+            {amount && !error ? `Pay ${formatCurrency(shown ? shown.total : amount)}` : 'Pay'}
           </Button>
         </>
       }
@@ -85,8 +91,32 @@ export function AddMoneyDialog({ open, onClose, suggested }: { open: boolean; on
             </Button>
           ))}
         </div>
+        {shown && <ChargesSummary quote={shown} />}
         <p className="text-xs text-ink-muted">₹350 always stays in your wallet for subscription charges; money you add on top can be withdrawn later.</p>
       </div>
     </Dialog>
+  );
+}
+
+/** What the vendor pays, in rupees only: the wallet amount, gateway charges, GST on them and the total. */
+function ChargesSummary({ quote }: { quote: RechargeQuote }) {
+  const rows: [string, string][] = [
+    ['Added to wallet', quote.wallet_amount],
+    ['Payment gateway charges', quote.gateway_charges],
+    ['GST on gateway charges', quote.gst_on_gateway_charges],
+  ];
+  return (
+    <dl className="rounded-md border border-line p-3 text-sm" aria-label="Payment summary">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex justify-between gap-3 py-0.5">
+          <dt className="text-ink-muted">{label}</dt>
+          <dd className="tabular">{formatCurrency(value)}</dd>
+        </div>
+      ))}
+      <div className="mt-1 flex justify-between gap-3 border-t border-line pt-1.5 font-medium">
+        <dt>You pay</dt>
+        <dd className="tabular">{formatCurrency(quote.total)}</dd>
+      </div>
+    </dl>
   );
 }

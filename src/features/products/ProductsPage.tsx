@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ImageOff, Library, Package, Plus, Trash2, Eye, EyeOff } from 'lucide-react';
 import { Badge, Button, Card, ConfirmDialog, Select } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { PendingPhotosBanner } from './photoUploads';
 import { DataTable, type SortState } from '@/components/tables/DataTable';
 import { Pagination } from '@/components/tables/Pagination';
 import { SearchInput } from '@/components/forms/SearchInput';
@@ -83,6 +84,7 @@ export function ProductsPage() {
           </>
         }
       />
+      <PendingPhotosBanner />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-3 md:flex-row md:items-center md:justify-between">
           <div className="flex flex-col gap-2 sm:flex-row">

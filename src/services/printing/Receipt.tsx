@@ -24,6 +24,15 @@ export interface ReceiptData {
   customerPhone?: string;
   /** True only when the server confirmed the sale as paid. */
   paidConfirmed: boolean;
+  /** Replaces "#<orderId>" (e.g. a tab's combined bill: "Tab #12 · sales #101, #102"). */
+  reference?: string;
+  /** Table or customer the bill is for (POS tabs). */
+  billFor?: string;
+}
+
+export function receiptReference(data: ReceiptData): string {
+  if (data.orderId === null) return `P-${(data.clientReference ?? '').slice(0, 8).toUpperCase()}`;
+  return data.reference || `#${data.orderId}`;
 }
 
 export const Receipt = forwardRef<HTMLDivElement, { business: BusinessSnapshot | null; data: ReceiptData }>(function Receipt({ business, data }, ref) {
@@ -45,7 +54,8 @@ export const Receipt = forwardRef<HTMLDivElement, { business: BusinessSnapshot |
         </p>
       )}
       <div className="my-2 border-y border-dashed border-black py-1">
-        <p>Receipt: {provisional ? `P-${(data.clientReference ?? '').slice(0, 8).toUpperCase()}` : `#${data.orderId}`}</p>
+        <p>Receipt: {receiptReference(data)}</p>
+        {data.billFor && <p>Bill for: {data.billFor}</p>}
         <p>Date: {formatDateTime(data.createdAt)}</p>
         {(data.customerName || data.customerPhone) && <p>Customer: {[data.customerName, data.customerPhone].filter(Boolean).join(' · ')}</p>}
       </div>

@@ -36,8 +36,11 @@ ARG GIT_COMMIT=unknown
 ENV VITE_APP_VERSION=$APP_VERSION
 RUN test -n "$VITE_API_BASE_URL" || (echo "VITE_API_BASE_URL build arg is required" && exit 1)
 RUN test "$VITE_USE_MOCK_API" != "true" || (echo "Refusing to build a deployable image with the mock API" && exit 1)
+# "push" says whether this build has the Firebase web config (all five values), i.e. can offer push notifications.
 RUN npm run build \
- && printf '{"version":"%s","api":"%s","commit":"%s","built":"%s"}\n' "$APP_VERSION" "$VITE_API_BASE_URL" "$GIT_COMMIT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/version.json
+ && push=false \
+ && if [ -n "$VITE_FIREBASE_API_KEY" ] && [ -n "$VITE_FIREBASE_PROJECT_ID" ] && [ -n "$VITE_FIREBASE_MESSAGING_SENDER_ID" ] && [ -n "$VITE_FIREBASE_APP_ID" ] && [ -n "$VITE_FIREBASE_VAPID_KEY" ]; then push=true; fi \
+ && printf '{"version":"%s","api":"%s","commit":"%s","push":%s,"built":"%s"}\n' "$APP_VERSION" "$VITE_API_BASE_URL" "$GIT_COMMIT" "$push" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/version.json
 
 # ---- serve: the deployed image ----
 FROM nginx:1.27-alpine AS serve

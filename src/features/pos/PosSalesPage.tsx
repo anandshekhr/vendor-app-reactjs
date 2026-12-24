@@ -7,7 +7,6 @@ import { DataTable } from '@/components/tables/DataTable';
 import { Pagination } from '@/components/tables/Pagination';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { StatusBadge } from '@/components/feedback/StatusBadge';
-import { BackendGap } from '@/components/feedback/BackendGap';
 import { config } from '@/constants/config';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
@@ -17,7 +16,9 @@ import { db, type OfflineSale } from '@/services/offline/db';
 import { findCandidateMatches, markReconciled, requeueSale, updateConflictedItems, voidSale } from '@/services/offline/syncEngine';
 import { formatCurrency, formatDateTime } from '@/utils/format';
 import { useListVendorOrdersV2Query } from '@/features/orders/api';
+import { OrderItems } from '@/features/orders/OrderItems';
 import { runSync } from '@/features/offline-sync/useOfflineSync';
+import { lineLabel } from './lineItems';
 
 function ServerSales() {
   const navigate = useNavigate();
@@ -34,13 +35,43 @@ function ServerSales() {
         onRetry={refetch}
         rowKey={(o) => o.id}
         onRowClick={(o) => navigate(`/pos/sales/${o.id}`)}
+        renderExpanded={(o) => <OrderItems orderId={o.id} caption={`Products sold in sale #${o.id}`} />}
+        expandLabel={(o) => `products sold in sale #${o.id}`}
         empty={<EmptyState icon={<ReceiptIcon className="h-5 w-5" />} title="No POS sales yet" />}
         columns={[
           { key: 'id', header: 'Receipt', cell: (o) => <span className="font-medium">#{o.id}</span> },
           { key: 'time', header: 'Date & time', cell: (o) => formatDateTime(o.created_at) },
           { key: 'customer', header: 'Customer', cell: (o) => o.customer_name || 'Walk-in', hideOnMobile: true },
+          {
+            key: 'items',
+            header: 'Items',
+            align: 'center',
+            // An API without the counts shows a dash; the products are still one tap away.
+            cell: (o) =>
+              typeof o.item_count === 'number' ? (
+                <span className="tabular" title={o.product_count != null ? `${o.product_count} product${o.product_count === 1 ? '' : 's'}` : undefined}>
+                  {o.item_count}
+                </span>
+              ) : (
+                <span className="text-ink-subtle" aria-label="Not available">
+                  —
+                </span>
+              ),
+          },
           { key: 'total', header: 'Total', align: 'right', cell: (o) => formatCurrency(o.total_amount) },
-          { key: 'paid', header: 'Payment', cell: (o) => (o.is_paid ? <Badge tone="success">Paid</Badge> : <Badge tone="warning">Payment pending</Badge>), hideOnMobile: true },
+          {
+            key: 'paid',
+            header: 'Payment',
+            cell: (o) =>
+              o.is_paid ? (
+                <Badge tone="success">Paid{o.pos_tab_name ? ` · ${o.pos_tab_name}` : ''}</Badge>
+              ) : o.pos_tab_name ? (
+                <Badge tone="info">On tab · {o.pos_tab_name}</Badge>
+              ) : (
+                <Badge tone="warning">Payment pending</Badge>
+              ),
+            hideOnMobile: true,
+          },
         ]}
       />
       {data && <Pagination page={page} count={data.count} hasNext={Boolean(data.next)} onPageChange={setPage} />}
@@ -104,7 +135,7 @@ function ReconcileDialog({ sale, onClose }: { sale: OfflineSale; onClose: () => 
           <p>
             Recorded {formatDateTime(sale.createdAt)} · last attempt {formatDateTime(sale.lastAttemptAt)} · {sale.items.length} item(s) · estimated {formatCurrency(sale.provisionalTotal)}
           </p>
-          <p className="text-ink-muted">{sale.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}</p>
+          <p className="text-ink-muted">{sale.items.map((i) => `${i.quantity}× ${lineLabel(i.name, i.addons)}`).join(', ')}</p>
         </div>
         <div>
           <p className="mb-2 font-medium">Possible matches on the server</p>
@@ -246,14 +277,25 @@ function OfflineQueue() {
         </p>
       )}
       {!config.posServerIdempotency && (
-        <BackendGap className="m-3" gap="G-9" title="Checkout is not idempotent on the server">
+        <p className="m-3 rounded-md bg-ink/[0.04] p-2 text-xs text-ink-muted" role="note">
           If a sync request gets no response, the sale is marked “Needs review” instead of being resent automatically, so it is never recorded twice.
-        </BackendGap>
+        </p>
       )}
       <DataTable
         rows={sales}
         loading={sales === undefined}
         rowKey={(s) => s.clientReference}
+        renderExpanded={(s) => (
+          <ul className="divide-y divide-line text-sm">
+            {s.items.map((i) => (
+              <li key={`${i.productId}-${lineLabel(i.name, i.addons)}`} className="flex justify-between gap-3 py-1.5">
+                <span>{lineLabel(i.name, i.addons)}</span>
+                <span className="tabular text-ink-muted">× {i.quantity}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        expandLabel={(s) => `products in offline sale P-${s.clientReference.slice(0, 8).toUpperCase()}`}
         empty={<EmptyState title="No offline sales on this device" />}
         columns={[
           { key: 'ref', header: 'Reference', cell: (s) => <span className="font-mono text-xs">P-{s.clientReference.slice(0, 8).toUpperCase()}</span> },

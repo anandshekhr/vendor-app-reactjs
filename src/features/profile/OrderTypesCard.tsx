@@ -13,7 +13,7 @@ const TYPES = [
  * Ways a customer at the shop (after scanning its QR code, or standing nearby) can order besides home delivery.
  * Each switch follows the shop's category until the vendor changes it; "Use default" goes back to that.
  */
-export function OrderTypesCard({ shop }: { shop: ShopProfile }) {
+export function OrderTypesCard({ shop, canEdit = true }: { shop: ShopProfile; canEdit?: boolean }) {
   const toast = useToast();
   const [update, { isLoading }] = useUpdateShopProfileMutation();
   if (!shop.fulfilment_defaults) return null; // server without order types
@@ -50,14 +50,14 @@ export function OrderTypesCard({ shop }: { shop: ShopProfile }) {
                     <>
                       You turned it {own ? 'on' : 'off'}.{' '}
                       <button type="button" className="font-medium text-brand-700 underline disabled:opacity-50 dark:text-brand-300"
-                        disabled={isLoading} onClick={() => set(t.field, null, t.label)}>
+                        disabled={isLoading || !canEdit} onClick={() => set(t.field, null, t.label)}>
                         Use default ({byDefault ? 'on' : 'off'})
                       </button>
                     </>
                   )}
                 </p>
               </div>
-              <Switch checked={on} label={t.label} disabled={isLoading} onChange={(v) => set(t.field, v, t.label)} />
+              <Switch checked={on} label={t.label} disabled={isLoading || !canEdit} onChange={(v) => set(t.field, v, t.label)} />
             </div>
           );
         })}

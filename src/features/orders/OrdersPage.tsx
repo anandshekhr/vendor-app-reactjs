@@ -14,9 +14,9 @@ import { useAppDispatch } from '@/hooks/store';
 import { markCategoryRead } from '@/features/notifications/notificationsSlice';
 import { formatCurrency, formatDateTime } from '@/utils/format';
 import { useListOrdersQuery } from './api';
-import { ORDER_STATUS_TABS } from './transitions';
+import { ORDER_STATUS_TABS, fulfilmentLabel } from './transitions';
 import { SubscriptionBadge } from './subscriptionOrder';
-import { fulfilmentLabel } from './transitions';
+import { OrderItems } from './OrderItems';
 
 export function OrdersPage() {
   const navigate = useNavigate();
@@ -72,6 +72,8 @@ export function OrdersPage() {
           onRetry={refetch}
           rowKey={(o) => o.id}
           onRowClick={(o) => navigate(`/orders/${o.id}`)}
+          renderExpanded={(o) => <OrderItems orderId={o.id} caption={`Products in order #${o.id}`} />}
+          expandLabel={(o) => `products in order #${o.id}`}
           empty={<EmptyState icon={<ClipboardList className="h-5 w-5" />} title="No orders found" description={q ? 'Try a different search.' : 'Orders will appear here as customers place them.'} />}
           columns={[
             {

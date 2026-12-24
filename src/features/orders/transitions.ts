@@ -7,10 +7,10 @@ import type { OrderAction, VendorOrderStatus } from '@/types/api';
 export const VENDOR_ORDER_TRANSITIONS: Record<VendorOrderStatus, VendorOrderStatus[]> = {
   created: ['accepted', 'rejected', 'cancelled'],
   accepted: ['preparing', 'cancelled'],
-  preparing: ['processing', 'ready-for-pickup', 'cancelled'],
-  processing: ['ready-for-pickup', 'cancelled'],
-  'ready-for-pickup': ['cancelled'],
-  'out-for-delivery': [],
+  preparing: ['processing', 'ready-for-pickup', 'out-for-delivery', 'cancelled'],
+  processing: ['ready-for-pickup', 'out-for-delivery', 'cancelled'],
+  'ready-for-pickup': ['out-for-delivery', 'cancelled'],
+  'out-for-delivery': ['delivered', 'cancelled'],
   delivered: [],
   rejected: [],
   cancelled: [],
@@ -33,24 +33,39 @@ const ACTIONS: Record<VendorOrderStatus, ActionSpec | undefined> = {
   processing: { action: 'mark_processing', to: 'processing', label: 'Mark processing', tone: 'outline', confirm: false },
   'ready-for-pickup': { action: 'mark_ready', to: 'ready-for-pickup', label: 'Ready for pickup', tone: 'primary', confirm: true },
   cancelled: { action: 'cancel', to: 'cancelled', label: 'Cancel order', tone: 'danger', confirm: true, requiresNote: true },
+  // Only for orders the shop delivers itself; TheNearByShop's rider updates the others.
+  'out-for-delivery': { action: 'mark_out_for_delivery', to: 'out-for-delivery', label: 'Out for delivery', tone: 'primary', confirm: true },
+  delivered: { action: 'mark_delivered', to: 'delivered', label: 'Mark delivered', tone: 'primary', confirm: true },
   created: undefined,
-  'out-for-delivery': undefined,
-  delivered: undefined,
 };
 
-/** Dine-in, takeaway and pickup orders are handed over at the counter once ready: no rider. */
-export const HAND_OVER: ActionSpec = {
-  action: 'mark_delivered', to: 'delivered', label: 'Handed over', tone: 'primary', confirm: true,
-};
+const SHOP_DELIVERY_ONLY: VendorOrderStatus[] = ['out-for-delivery', 'delivered'];
 
-/** atShop: the order is collected at the shop (its `fulfilment.at_shop`). */
-export function allowedActions(status: VendorOrderStatus, atShop = false): ActionSpec[] {
-  const actions = (VENDOR_ORDER_TRANSITIONS[status] ?? []).map((to) => ACTIONS[to]).filter((a): a is ActionSpec => Boolean(a));
-  return atShop && status === 'ready-for-pickup' ? [HAND_OVER, ...actions] : actions;
+/** Dine-in, takeaway and pickup orders are handed over at the counter once ready: no rider, no delivery. */
+export const HAND_OVER: ActionSpec = { action: 'mark_delivered', to: 'delivered', label: 'Handed over', tone: 'primary', confirm: true };
+
+/**
+ * Buttons for an order in `status`; `shopDelivers` adds out-for-delivery / delivered for the shop's own deliveries.
+ * `atShop` (the order's `fulfilment.at_shop`): nothing goes out for delivery; once ready it is handed over.
+ */
+export function allowedActions(status: VendorOrderStatus, shopDelivers = false, atShop = false): ActionSpec[] {
+  if (atShop) {
+    const rest = (VENDOR_ORDER_TRANSITIONS[status] ?? [])
+      .filter((to) => !SHOP_DELIVERY_ONLY.includes(to))
+      .map((to) => ACTIONS[to])
+      .filter((a): a is ActionSpec => Boolean(a));
+    return status === 'ready-for-pickup' ? [HAND_OVER, ...rest] : rest;
+  }
+  // A TheNearByShop rider has an out-for-delivery order; only the shop's own deliveries are the shop's to change.
+  if (status === 'out-for-delivery' && !shopDelivers) return [];
+  return (VENDOR_ORDER_TRANSITIONS[status] ?? [])
+    .filter((to) => shopDelivers || !SHOP_DELIVERY_ONLY.includes(to))
+    .map((to) => ACTIONS[to])
+    .filter((a): a is ActionSpec => Boolean(a));
 }
 
 /** "Dine-in · Table 4", "Takeaway", "Store pickup"; '' for home delivery and POS sales. */
-export function fulfilmentLabel(f: { type: string; label: string; table_number?: string; at_shop: boolean } | null | undefined): string {
+export function fulfilmentLabel(f: { label: string; table_number?: string; at_shop: boolean } | null | undefined): string {
   if (!f?.at_shop) return '';
   return f.table_number ? `${f.label} · Table ${f.table_number}` : f.label;
 }

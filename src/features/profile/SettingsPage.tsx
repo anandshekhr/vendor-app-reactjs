@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { ChevronRight, Database, LogOut, Monitor, Moon, Printer, Sun } from 'lucide-react';
 import { Button, Card, CardBody, CardHeader, ConfirmDialog } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { BackendGap } from '@/components/feedback/BackendGap';
 import { setTheme, type ThemePreference } from '@/app/uiSlice';
 import { useAppDispatch, useAppSelector } from '@/hooks/store';
 import { useLiveQuery } from '@/hooks/useLiveQuery';
@@ -14,6 +13,7 @@ import { formatRelative, maskPhone } from '@/utils/format';
 import { cn } from '@/utils/cn';
 import { usePrinterSettings } from '@/services/autoprint/settings';
 import { PushToggle } from './PushToggle';
+import { NotificationPreferences } from './NotificationPreferences';
 
 const THEMES: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: 'Light', icon: Sun },
@@ -62,7 +62,7 @@ export function SettingsPage() {
             <Button variant="outline" leftIcon={<LogOut className="h-4 w-4" />} onClick={() => setConfirmLogout(true)}>
               Sign out of this device
             </Button>
-            <BackendGap gap="G-1" title="Signing out does not revoke tokens on the server yet" />
+            <p className="text-xs text-ink-muted">Signing out also revokes this device's session on the server.</p>
           </CardBody>
         </Card>
         <Card>
@@ -107,7 +107,7 @@ export function SettingsPage() {
           <CardBody className="space-y-3">
             <PushToggle />
             <p className="text-xs text-ink-muted">While the portal is open, new orders and bookings also appear in the in-app notification centre.</p>
-            <BackendGap gap="G-14" title="Per-type notification preferences and language selection are not supported by the server yet" />
+            <NotificationPreferences />
           </CardBody>
         </Card>
       </div>

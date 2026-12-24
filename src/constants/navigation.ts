@@ -16,6 +16,7 @@ import {
   Store,
   Truck,
   UserCog,
+  UsersRound,
   Users,
   Wallet,
   Wrench,
@@ -24,6 +25,7 @@ import {
   Repeat,
   Printer,
   LifeBuoy,
+  BookOpen,
   type LucideIcon,
 } from 'lucide-react';
 import type { Capability } from '@/features/auth/capabilities';
@@ -51,7 +53,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: 'Point of Sale', to: '/pos', icon: ShoppingCart, capability: 'pos', badgeKey: 'offlineSales' },
       { label: 'Orders', to: '/orders', icon: ClipboardList, capability: 'orders', badgeKey: 'orders' },
-      { label: 'Subscriptions', to: '/subscriptions', icon: Repeat, capability: 'orders' },
+      { label: 'Subscriptions', to: '/subscriptions', icon: Repeat, capability: 'subscriptions' },
       { label: 'Deliveries', to: '/deliveries', icon: Truck, capability: 'delivery' },
       { label: 'Printing orders', to: '/printing', icon: Printer, capability: 'printing', badgeKey: 'printing' },
     ],
@@ -60,6 +62,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Catalogue',
     items: [
       { label: 'Products', to: '/products', icon: Package, capability: 'products' },
+      { label: 'Digital products', to: '/digital-products', icon: BookOpen, capability: 'digital' },
       { label: 'Inventory', to: '/inventory', icon: Boxes, capability: 'inventory' },
       { label: 'Scan stock', to: '/scanner', icon: ScanBarcode, capability: 'scanner' },
     ],
@@ -86,7 +89,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: 'Wallet', to: '/wallet', icon: Wallet, capability: 'wallet' },
       { label: 'Withdrawals', to: '/wallet/withdrawals', icon: ArrowDownToLine, capability: 'wallet' },
       { label: 'Bank accounts', to: '/bank-accounts', icon: Landmark, capability: 'wallet' },
-      { label: 'Subscription & billing', to: '/billing', icon: Receipt, capability: 'wallet' },
+      { label: 'Subscription & billing', to: '/billing', icon: Receipt, capability: 'billing' },
       { label: 'Reports', to: '/reports', icon: BarChart3, capability: 'reports' },
     ],
   },
@@ -96,8 +99,9 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: 'Business profile', to: '/profile', icon: Store, capability: 'profile' },
       { label: 'Shop QR code', to: '/profile/qr', icon: QrCode, capability: 'profile' },
       { label: 'Notifications', to: '/notifications', icon: Bell, capability: 'notifications', badgeKey: 'notifications' },
-      { label: 'Settings', to: '/settings', icon: Settings, capability: 'profile' },
-      { label: 'Help & FAQ', to: '/help', icon: LifeBuoy, capability: 'dashboard' },
+      { label: 'Team', to: '/team', icon: UsersRound, capability: 'team' },
+      { label: 'Settings', to: '/settings', icon: Settings, capability: 'settings' },
+      { label: 'Help & FAQ', to: '/help', icon: LifeBuoy, capability: 'settings' },
     ],
   },
 ];
