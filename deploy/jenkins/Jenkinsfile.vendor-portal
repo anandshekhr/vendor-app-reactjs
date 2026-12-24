@@ -175,6 +175,61 @@ rollback = redeploy an earlier version that is still on this server, without bui
             }
         }
 
+        // Push notifications need the Firebase web config baked into the build (VITE_FIREBASE_*). Without it the
+        // portal silently has no push. The values are public (they identify the Firebase project, they are not
+        // secrets) but live in Jenkins rather than git so staging/production or a new project need no commit.
+        // Source: a Jenkins "Secret file" credential, id vendor-portal-firebase-web, holding KEY=VALUE lines:
+        //   VITE_FIREBASE_API_KEY=...            VITE_FIREBASE_PROJECT_ID=...
+        //   VITE_FIREBASE_MESSAGING_SENDER_ID=... VITE_FIREBASE_APP_ID=...
+        //   VITE_FIREBASE_VAPID_KEY=...
+        // (Firebase console -> Project settings -> Your apps -> Web app; VAPID key: Cloud Messaging -> Web Push
+        // certificates. Use the same project as api-services' service account, or FCM rejects the tokens.)
+        // Values already set in Jenkins' global environment are used when the credential is absent. A build
+        // without all five still deploys, but is marked UNSTABLE so it can't go unnoticed.
+        stage('Push notification config') {
+            when { expression { env.ROLLBACK != 'true' } }
+            steps {
+                script {
+                    def keys = ['VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_PROJECT_ID', 'VITE_FIREBASE_MESSAGING_SENDER_ID',
+                                'VITE_FIREBASE_APP_ID', 'VITE_FIREBASE_VAPID_KEY']
+                    def found = [:]
+                    def fromCredential = false
+                    try {
+                        withCredentials([file(credentialsId: 'vendor-portal-firebase-web', variable: 'FIREBASE_WEB_FILE')]) {
+                            readFile(env.FIREBASE_WEB_FILE).split('\n').each { raw ->
+                                def line = raw.trim()
+                                if (!line || line.startsWith('#')) { return }
+                                def eq = line.indexOf('=')
+                                if (eq < 1) { return }
+                                def key = line.substring(0, eq).trim().replaceFirst(/^export\s+/, '')
+                                def value = line.substring(eq + 1).trim().replaceAll(/^["']|["']$/, '')
+                                if (!keys.contains(key)) {
+                                    echo "vendor-portal-firebase-web: ignoring unknown key ${key}"
+                                } else if (!(value ==~ /[A-Za-z0-9_:.\-]+/)) {
+                                    error("vendor-portal-firebase-web: ${key} has characters a Firebase value never has; check the file.")
+                                } else {
+                                    found[key] = value
+                                }
+                            }
+                        }
+                        fromCredential = true
+                    } catch (org.jenkinsci.plugins.credentialsbinding.impl.CredentialNotFoundException e) {
+                        echo 'No vendor-portal-firebase-web credential; falling back to the Jenkins environment.'
+                    }
+                    keys.each { k ->
+                        env.setProperty(k, found[k] ?: (env.getProperty(k) ?: ''))
+                    }
+                    def missing = keys.findAll { !env.getProperty(it) }
+                    if (missing) {
+                        unstable("Push notifications are OFF in this build: missing ${missing.join(', ')}. " +
+                            "Add the Jenkins Secret file credential vendor-portal-firebase-web (see the comment above this stage) and release again.")
+                    } else {
+                        echo "Push notifications ON: Firebase project ${env.VITE_FIREBASE_PROJECT_ID} (from ${fromCredential ? 'credential vendor-portal-firebase-web' : 'the Jenkins environment'})."
+                    }
+                }
+            }
+        }
+
         stage('Test') {
             when { expression { params.RUN_TESTS && env.ROLLBACK != 'true' } }
             steps {
@@ -214,6 +269,7 @@ rollback = redeploy an earlier version that is still on this server, without bui
                     echo "container serves: $served"
                     echo "$served" | grep -qF "\\"version\\":\\"$APP_VERSION\\"" || { echo "Container is not serving $APP_VERSION" >&2; exit 1; }
                     echo "$served" | grep -qF "\\"api\\":\\"$EXPECTED_API\\"" || { echo "Container was built against the wrong API (expected $EXPECTED_API)" >&2; exit 1; }
+                    echo "$served" | grep -qF '"push":true' && echo "push notifications: on" || echo "push notifications: OFF in this build (no Firebase web config)"
                 '''
             }
         }
