@@ -106,10 +106,22 @@ created; clicking the notification opens that order/booking in the portal. The t
 (tokens rotate) and deactivated on sign-out. While the portal is open, a push shows a toast and refreshes the lists.
 
 Setup (once): in the Firebase project api-services already uses (`FIREBASE_SERVICE_ACCOUNT`), add a **Web app** and a
-**Web Push certificate** (Cloud Messaging → Web configuration). Put the values in Jenkins' global environment as
-`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID` and
-`VITE_FIREBASE_VAPID_KEY` (public values, not secrets); the compose files pass them into the build. Without them the
-portal builds normally and Settings shows push as "Not set up". On the API, `VENDOR_PORTAL_URL` (default
+**Web Push certificate** (Cloud Messaging → Web configuration). In Jenkins, add a **Secret file** credential with the
+id **`vendor-portal-firebase-web`** holding these lines (public values, not secrets; they're kept in Jenkins so no commit
+is needed to set or change them):
+
+```
+VITE_FIREBASE_API_KEY=...
+VITE_FIREBASE_PROJECT_ID=...
+VITE_FIREBASE_MESSAGING_SENDER_ID=...
+VITE_FIREBASE_APP_ID=...
+VITE_FIREBASE_VAPID_KEY=...
+```
+
+The Jenkinsfile's "Push notification config" stage reads it and the compose files pass the values into the build
+(values in Jenkins' global environment still work when the credential is absent). A build without all five still
+deploys, but Jenkins marks it **UNSTABLE** and names what is missing; the portal then shows push as "Not set up" in
+Settings. Every build's `/version.json` has `"push": true|false`, so you can check what's live. On the API, `VENDOR_PORTAL_URL` (default
 `https://vendor.thenearbyshop.com`) is where the notification links point. Code: `src/services/push/`,
 `public/firebase-messaging-sw.js`.
 
