@@ -16,6 +16,7 @@ import { formatCurrency, formatDateTime } from '@/utils/format';
 import { useListOrdersQuery } from './api';
 import { ORDER_STATUS_TABS } from './transitions';
 import { SubscriptionBadge } from './subscriptionOrder';
+import { fulfilmentLabel } from './transitions';
 
 export function OrdersPage() {
   const navigate = useNavigate();
@@ -79,6 +80,11 @@ export function OrdersPage() {
               cell: (o) => (
                 <div className="space-y-1">
                   <span className="font-medium">#{o.id}</span>
+                  {fulfilmentLabel(o.fulfilment) && (
+                    <div>
+                      <Badge tone="purple">{fulfilmentLabel(o.fulfilment)}</Badge>
+                    </div>
+                  )}
                   {o.subscription && (
                     <div>
                       <SubscriptionBadge sub={o.subscription} />

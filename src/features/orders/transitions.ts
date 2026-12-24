@@ -38,8 +38,21 @@ const ACTIONS: Record<VendorOrderStatus, ActionSpec | undefined> = {
   delivered: undefined,
 };
 
-export function allowedActions(status: VendorOrderStatus): ActionSpec[] {
-  return (VENDOR_ORDER_TRANSITIONS[status] ?? []).map((to) => ACTIONS[to]).filter((a): a is ActionSpec => Boolean(a));
+/** Dine-in, takeaway and pickup orders are handed over at the counter once ready: no rider. */
+export const HAND_OVER: ActionSpec = {
+  action: 'mark_delivered', to: 'delivered', label: 'Handed over', tone: 'primary', confirm: true,
+};
+
+/** atShop: the order is collected at the shop (its `fulfilment.at_shop`). */
+export function allowedActions(status: VendorOrderStatus, atShop = false): ActionSpec[] {
+  const actions = (VENDOR_ORDER_TRANSITIONS[status] ?? []).map((to) => ACTIONS[to]).filter((a): a is ActionSpec => Boolean(a));
+  return atShop && status === 'ready-for-pickup' ? [HAND_OVER, ...actions] : actions;
+}
+
+/** "Dine-in · Table 4", "Takeaway", "Store pickup"; '' for home delivery and POS sales. */
+export function fulfilmentLabel(f: { type: string; label: string; table_number?: string; at_shop: boolean } | null | undefined): string {
+  if (!f?.at_shop) return '';
+  return f.table_number ? `${f.label} · Table ${f.table_number}` : f.label;
 }
 
 export const ORDER_STATUS_TABS: { value: string; label: string }[] = [

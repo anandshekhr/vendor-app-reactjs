@@ -190,8 +190,26 @@ export function createMockDb() {
       created_at: iso(i * 95 + 5),
       updated_at: iso(i * 60),
       items: lines,
+      fulfilment: pos ? null : { type: 'delivery' as const, label: 'Home delivery', table_number: '', at_shop: false },
     };
   });
+  // Placed from table 4's QR code: dine-in, ready, handed over at the counter (no rider, no delivery charge).
+  {
+    const ready = orders[4];
+    const itemTotal = Number(ready.item_total);
+    orders.push({
+      ...ready,
+      id: 1080,
+      order: 5080,
+      external_id: 'TNBS-5080',
+      customer_address: null,
+      shipping_amount: '0.00',
+      total_amount: itemTotal.toFixed(2),
+      invoice_token: crypto.randomUUID(),
+      items: ready.items?.map((l) => ({ ...l, id: l.id + 1000, order: 1080 })),
+      fulfilment: { type: 'dine_in', label: 'Dine-in', table_number: '4', at_shop: true },
+    });
+  }
   // A subscription order made at 10 PM last night for tomorrow; the shop can act on it from 7 AM tomorrow.
   {
     const p = products[0];
@@ -412,6 +430,10 @@ export function createMockDb() {
     is_accepting_orders: !billingOverdue, // billing closed it for overdue dues
     is_service_provider: mockType !== 'product',
     business_type: mockType,
+    offers_dine_in: null,
+    offers_takeaway: null,
+    offers_pickup: null,
+    fulfilment_defaults: { dine_in: false, takeaway: false, pickup: true },
   };
   const me: VendorMe = {
     id: 1,
@@ -700,6 +722,7 @@ export function createMockDb() {
       source: o.source,
       delivery: db.delivery(o),
       subscription: o.subscription ?? null,
+      fulfilment: o.fulfilment ?? null,
       created_at: o.created_at,
     }),
     orderDetail: (o: VendorOrderFull) => ({
@@ -728,6 +751,7 @@ export function createMockDb() {
       platform_order_id: o.order,
       delivery: db.delivery(o),
       subscription: o.subscription ?? null,
+      fulfilment: o.fulfilment ?? null,
       history: history[o.id] ?? [{ id: o.id * 10, from_status: null, to_status: 'created', note: null, changed_by: null, created_at: o.created_at }],
     }),
     deliveryOverrides: {} as Record<number, DeliverySummary['state']>,
@@ -745,16 +769,23 @@ export function createMockDb() {
         updated_at: new Date(now - 120_000).toISOString(),
       };
     },
-    applyOrderAction(o: VendorOrderFull, action: string, note: string): string | null {
+    applyOrderAction(o: VendorOrderFull, action: string, note: string, cashCollected = false): string | null {
       const to = ACTION_TO_STATUS[action];
       if (!to) return 'Unknown action.';
-      if (!(TRANSITIONS[o.status] ?? []).includes(to)) return `Cannot change vendor order from '${o.status}' to '${to}'.`;
+      // Like the server: an order collected at the shop is handed over once ready (no rider).
+      const handover = Boolean(o.fulfilment?.at_shop) && o.status === 'ready-for-pickup' && to === 'delivered';
+      if (!handover && !(TRANSITIONS[o.status] ?? []).includes(to)) return `Cannot change vendor order from '${o.status}' to '${to}'.`;
+      if (handover && !o.is_paid && !cashCollected) return 'Confirm you collected the cash from the customer.';
       if (o.subscription && Date.now() < new Date(o.subscription.actionable_from).getTime()) {
         return 'This is a subscription order. You can act on it from your opening time on the delivery date.';
       }
       (history[o.id] ??= [...db.orderDetail(o).history]).push({ id: Date.now(), from_status: o.status, to_status: to, note, changed_by: 1, created_at: new Date().toISOString() });
       o.status = to;
       if (to === 'rejected') o.rejection_reason = note;
+      if (to === 'delivered') {
+        o.is_paid = true;
+        o.delivered_at = new Date().toISOString();
+      }
       return null;
     },
 

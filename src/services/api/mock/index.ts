@@ -321,7 +321,7 @@ on('GET', '/vendor/dashboard/api/orders/:id/', ({ db, params }) => {
 on('POST', '/vendor/dashboard/api/orders/:id/action/', ({ db, params, body }) => {
   const o = db.orders.find((x) => x.id === Number(params.id));
   if (!o) return [404, { detail: 'Not found.' }];
-  const result = db.applyOrderAction(o, body.action, body.note);
+  const result = db.applyOrderAction(o, body.action, body.note, Boolean(body.cash_collected));
   return result ? [400, { action: result }] : [200, db.orderDetail(o)];
 });
 on('GET', '/api/v2/vendors/orders/', ({ db, query }) => [200, paginate(query.get('source') ? db.orders.filter((o) => o.source === query.get('source')) : db.orders, query)]);

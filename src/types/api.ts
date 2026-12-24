@@ -103,6 +103,14 @@ export interface ShopProfile {
   /** product / service / hybrid (both). Follows the shop's categories. Missing on older servers. */
   business_type?: 'product' | 'service' | 'hybrid';
   categories?: { id: number; name: string; category_type: 'product' | 'service' }[];
+  /** Ways customers at the shop can order (after scanning its QR or when nearby). null = the category default. */
+  offers_dine_in?: boolean | null;
+  offers_takeaway?: boolean | null;
+  offers_pickup?: boolean | null;
+  /** What the shop's category gives when the switches above are null (food: dine-in + takeaway; others: pickup). */
+  fulfilment_defaults?: Record<'dine_in' | 'takeaway' | 'pickup', boolean>;
+  /** What customers are offered now. */
+  fulfilment_options?: ('dine_in' | 'takeaway' | 'pickup')[];
 }
 
 export interface CategorySubscription {
@@ -257,6 +265,8 @@ export interface OrderListItem {
   source?: 'online' | 'pos';
   delivery?: DeliverySummary;
   subscription?: OrderSubscriptionInfo | null;
+  /** null for POS sales; absent on servers without order types. */
+  fulfilment?: OrderFulfilment | null;
   created_at: ISODateTime;
 }
 
@@ -306,6 +316,7 @@ export interface OrderDetail extends ContactPrivacy {
   ready_at?: ISODateTime | null;
   out_for_delivery_at?: ISODateTime | null;
   cancelled_at?: ISODateTime | null;
+  fulfilment?: OrderFulfilment | null;
 }
 
 export interface VendorOrderItem {
@@ -351,9 +362,23 @@ export interface VendorOrderFull {
   items?: VendorOrderItem[];
   /** Mock data only: the subscription info the vendor-dashboard endpoints return. */
   subscription?: OrderSubscriptionInfo | null;
+  /** Mock data only: the order type the vendor-dashboard endpoints return. */
+  fulfilment?: OrderFulfilment | null;
 }
 
-export type OrderAction = 'accept' | 'reject' | 'mark_preparing' | 'mark_processing' | 'mark_ready' | 'cancel';
+export type OrderAction = 'accept' | 'reject' | 'mark_preparing' | 'mark_processing' | 'mark_ready' | 'mark_delivered' | 'cancel';
+
+/** How an online order reaches the customer (api-services orders/services/fulfilment.py). */
+export type FulfilmentType = 'delivery' | 'dine_in' | 'takeaway' | 'pickup';
+
+export interface OrderFulfilment {
+  type: FulfilmentType;
+  label: string;
+  /** From a table's QR code (dine-in). */
+  table_number: string;
+  /** Dine-in, takeaway or pickup: handed over at the counter, no rider. */
+  at_shop: boolean;
+}
 
 // ─── Delivery ────────────────────────────────────────────────────────────────
 

@@ -32,8 +32,13 @@ export const ordersApi = api.injectEndpoints({
       query: (id) => `/api/v2/vendors/orders/${id}/`,
       providesTags: (_r, _e, id) => [{ type: 'Order', id }],
     }),
-    orderAction: build.mutation<OrderDetail, { id: number; action: OrderAction; note?: string }>({
-      query: ({ id, action, note = '' }) => ({ url: `/vendor/dashboard/api/orders/${id}/action/`, method: 'POST', data: { action, note } }),
+    /** cash_collected: the shop took the cash for an unpaid order it hands over itself. */
+    orderAction: build.mutation<OrderDetail, { id: number; action: OrderAction; note?: string; cash_collected?: boolean }>({
+      query: ({ id, action, note = '', cash_collected }) => ({
+        url: `/vendor/dashboard/api/orders/${id}/action/`,
+        method: 'POST',
+        data: cash_collected === undefined ? { action, note } : { action, note, cash_collected },
+      }),
       invalidatesTags: (_r, _e, { id }) => [{ type: 'Order', id }, { type: 'Orders', id: 'LIST' }, 'Dashboard'],
     }),
     /** Vendor's full v2 order list (includes `source`), used for POS sales history and reports. */

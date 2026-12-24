@@ -13,6 +13,7 @@ import { useCapabilities } from '@/hooks/useCapabilities';
 import type { StoreHour } from '@/types/api';
 import { DAYS } from '@/features/employees/AvailabilityPage';
 import { CategoriesCard } from './CategoriesCard';
+import { OrderTypesCard } from './OrderTypesCard';
 import { useGetMeQuery, useGetShopProfileQuery, useGetStoreHoursQuery, useUpdateShopProfileMutation, useUpdateStoreHoursMutation } from './api';
 
 const money = z.string().trim().refine((v) => /^\d+(\.\d{1,2})?$/.test(v), 'Enter a valid amount');
@@ -186,6 +187,7 @@ export function ProfilePage() {
             </form>
           </Card>
           <CategoriesCard />
+          {businessType !== 'service' && <OrderTypesCard shop={shop.data} />}
           <Card>
             <CardHeader title="Opening hours" description="Monday to Sunday" />
             <CardBody>
