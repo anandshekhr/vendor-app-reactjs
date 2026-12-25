@@ -484,7 +484,10 @@ on('POST', '/vendor/dashboard/api/orders/:id/action/', ({ db, params, body }) =>
   return result ? [400, { action: result }] : [200, db.orderDetail(o)];
 });
 on('GET', '/api/v2/vendors/orders/', ({ db, query }) => {
-  const rows = query.get('source') ? db.orders.filter((o) => o.source === query.get('source')) : db.orders;
+  const rows = (query.get('source') ? db.orders.filter((o) => o.source === query.get('source')) : db.orders)
+    .slice()
+    // Like the API: newest first (offline POS sales by when they were sold).
+    .sort((a, b) => (Date.parse(b.source === 'pos' ? b.delivered_at ?? b.created_at : b.created_at) - Date.parse(a.source === 'pos' ? a.delivered_at ?? a.created_at : a.created_at)) || b.id - a.id);
   // Like the API: per-row counts are annotated, the items themselves are not listed.
   const counted = rows.map(({ items, ...o }) => ({
     ...o,
@@ -589,6 +592,7 @@ on('GET', '/api/v2/vendors/pos/lookup/', ({ db, query }) => {
   return [200, db.products.filter((p) => p.is_active && p.name.toLowerCase().includes(q)).slice(0, 20).map(db.posProduct)];
 });
 on('POST', '/api/v2/vendors/pos/checkout/', ({ db, body, headers }) => db.posCheckout(body, headers['idempotency-key']));
+on('POST', '/api/v2/vendors/pos/orders/:id/receipt/whatsapp/', ({ db, params, body }) => db.posSendReceipt(Number(params.id), body));
 on('POST', '/api/v2/vendors/pos/orders/:id/refund/', ({ db, params, body, headers }) => db.posRefund(Number(params.id), body, headers['idempotency-key']));
 on('POST', '/api/v2/vendors/pos/orders/:id/payment/', ({ db, params }) => db.confirmPosPayment(Number(params.id)));
 on('GET', '/api/v2/vendors/pos/tabs/', ({ db, query }) => db.listPosTabs(query.get('status') || 'open'));
