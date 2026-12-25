@@ -37,6 +37,8 @@ export function toCheckoutRequest(sale: OfflineSale): PosCheckoutRequest {
     client_reference: sale.clientReference,
     // The real time of the sale, not the upload time (the server accepts up to 30 days back).
     sold_at: new Date(sale.createdAt).toISOString(),
+    // The cashier's choice when the sale was saved; older queued sales never asked, so they send nothing.
+    send_receipt: sale.sendReceipt ?? false,
   };
 }
 

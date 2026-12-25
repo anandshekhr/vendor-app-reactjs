@@ -20,7 +20,7 @@ export function isCatalogueStale(syncedAt: number | null | undefined, now = Date
  * confirms it — it is never treated as synced or as a final tax invoice before that.
  */
 export async function createOfflineSale(
-  input: { shopId: number; lines: CartLine[]; paymentMethod: PosPaymentMethod; customerName: string; customerPhone: string },
+  input: { shopId: number; lines: CartLine[]; paymentMethod: PosPaymentMethod; customerName: string; customerPhone: string; sendReceipt?: boolean },
   opts: { database?: PosDatabase; allowedMethods?: readonly string[]; now?: number } = {},
 ): Promise<OfflineSale> {
   const database = opts.database ?? db;
@@ -47,6 +47,7 @@ export async function createOfflineSale(
     paymentMethod: input.paymentMethod,
     customerName: input.customerName.trim(),
     customerPhone: input.customerPhone.trim(),
+    sendReceipt: input.sendReceipt ?? false,
     provisionalTotal: total.toFixed(2),
     status: 'pending',
     attempts: 0,

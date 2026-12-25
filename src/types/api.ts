@@ -389,6 +389,23 @@ export interface OrderDetail extends ContactPrivacy {
   refunds?: PosRefund[];
   /** This user may cancel or refund this POS sale now. */
   can_refund?: boolean;
+  /** POS: the receipt link can be sent on WhatsApp on this server (null for online orders, missing on older servers). */
+  receipt_whatsapp_available?: boolean | null;
+}
+
+/** What happened to the WhatsApp receipt at checkout (null: not asked for, e.g. switched off or a tab round). */
+export type ReceiptWhatsAppStatus = 'queued' | 'no_contact' | 'invalid_phone' | 'unavailable';
+
+export interface PosReceiptWhatsAppRequest {
+  customer_name?: string;
+  customer_phone?: string;
+}
+
+export interface PosReceiptWhatsAppResponse {
+  receipt_whatsapp: 'queued';
+  receipt_url: string;
+  customer_name: string;
+  customer_phone: string;
 }
 
 export interface PosRefund {
@@ -426,6 +443,8 @@ export interface VendorOrderItem {
 /** Full VendorOrder from /api/v2/vendors/orders/<id>/ (vendor service / v2). */
 export interface VendorOrderFull {
   id: number;
+  /** POS checkout response only: what happened to the WhatsApp receipt. */
+  receipt_whatsapp?: ReceiptWhatsAppStatus | null;
   order: number | null;
   vendor: number;
   shop: number | null;
@@ -732,6 +751,8 @@ export interface PosCheckoutRequest {
   payment_reference?: string;
   /** Add this sale to an open tab (table or customer). The server records it unpaid; the tab is paid when settled. */
   tab_id?: number;
+  /** WhatsApp the customer a link to their receipt (the server only sends it when both name and phone are given). */
+  send_receipt?: boolean;
 }
 
 export type PosTabKind = 'table' | 'customer';

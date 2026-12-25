@@ -6,6 +6,7 @@ import {
   CloudOff,
   History,
   ImageOff,
+  MessageCircle,
   Minus,
   Plus,
   Printer,
@@ -34,7 +35,7 @@ import { Receipt, printReceipt, type ReceiptData } from '@/services/printing/Rec
 import { formatCurrency, formatRelative } from '@/utils/format';
 import { uuid } from '@/utils/id';
 import { isValidIndianMobile, normalizeIndianMobile } from '@/utils/phone';
-import type { PosPaymentMethod, PosProduct } from '@/types/api';
+import type { PosPaymentMethod, PosProduct, ReceiptWhatsAppStatus } from '@/types/api';
 import { deductCachedStock, refreshCachedProduct, refreshCatalogue, findCachedByBarcode, searchCached } from '@/features/offline-sync/catalogue';
 import { BarcodeScanner } from '@/features/scanner/BarcodeScanner';
 import { useLazyPosLookupBarcodeQuery, usePosCheckoutMutation, usePosTabsQuery } from './api';
@@ -154,6 +155,8 @@ export function PosPage() {
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
   // Non-cash sale whose money hasn't arrived yet (or a credit sale): recorded as payment pending.
   const [payLater, setPayLater] = useState(false);
+  // WhatsApp the receipt link when the customer gave both a name and a number (on by default, the cashier can untick).
+  const [sendReceipt, setSendReceipt] = useState(true);
   const [paymentReference, setPaymentReference] = useState('');
   const [discount, setDiscount] = useState('');
   // The discount is typed in rupees or as a % of the items; the server is always sent rupees.
@@ -200,6 +203,8 @@ export function PosPage() {
   const methodNeedsConfirmation = cart.paymentMethod !== 'cash';
   const offlineMethodBlocked = !online && !isOfflinePaymentAllowed(cart.paymentMethod);
   const phoneInvalid = cart.customerPhone.trim() !== '' && !isValidIndianMobile(cart.customerPhone);
+  const canSendReceipt = cart.customerName.trim() !== '' && cart.customerPhone.trim() !== '' && !phoneInvalid;
+  const wantsReceipt = canSendReceipt && sendReceipt;
 
   // A new key whenever the sale itself changes; an unchanged retry keeps its key, so the server can dedupe it.
   useEffect(() => {
@@ -341,6 +346,13 @@ export function PosPage() {
     }
   };
 
+  const tellReceiptOutcome = (outcome: ReceiptWhatsAppStatus | null | undefined, phone: string) => {
+    if (outcome === 'queued') toast.success('Receipt sent on WhatsApp', phone);
+    else if (outcome === 'invalid_phone') toast.warning('Receipt not sent', 'That number is not a valid mobile number.');
+    else if (outcome === 'unavailable') toast.info('Receipt not sent', 'WhatsApp receipts are not set up yet. You can share the receipt link from the sale.');
+    // undefined: an older server without WhatsApp receipts; nothing to say.
+  };
+
   const completeOnline = async () => {
     try {
       const order = await checkout({
@@ -353,9 +365,11 @@ export function PosPage() {
           discount_amount: discountValue ? discountValue.toFixed(2) : undefined,
           payment_status: payLater ? 'pending' : 'paid',
           payment_reference: paymentReference.trim() || undefined,
+          send_receipt: wantsReceipt,
         },
         idempotencyKey: idempotencyKey.current,
       }).unwrap();
+      if (wantsReceipt) tellReceiptOutcome(order.receipt_whatsapp, order.customer_phone);
       setReceipt({
         orderId: order.id,
         createdAt: order.created_at,
@@ -401,6 +415,7 @@ export function PosPage() {
         paymentMethod: cart.paymentMethod,
         customerName: cart.customerName,
         customerPhone: cart.customerPhone.trim() ? normalizeIndianMobile(cart.customerPhone) : '',
+        sendReceipt: wantsReceipt,
       });
       setReceipt({
         orderId: null,
@@ -420,7 +435,7 @@ export function PosPage() {
       await deductCachedStock(sale.items.map((i) => ({ productId: i.productId, quantity: i.quantity }))).catch(() => undefined);
       dispatch(cartCleared());
       setCartOpen(false);
-      toast.info('Sale saved offline', 'It will sync automatically when you are back online.');
+      toast.info('Sale saved offline', wantsReceipt ? 'It will sync, and the receipt will go on WhatsApp, when you are back online.' : 'It will sync automatically when you are back online.');
     } catch (err) {
       toast.error(err instanceof OfflinePolicyError ? 'Not allowed offline' : 'Could not save offline sale', err instanceof Error ? err.message : err);
     }
@@ -543,6 +558,13 @@ export function PosPage() {
               />
             </div>
             {phoneInvalid && <p className="text-xs text-red-600">Enter a valid 10-digit mobile number or leave it blank.</p>}
+            {canSendReceipt && (
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={sendReceipt} onChange={(e) => setSendReceipt(e.target.checked)} />
+                <MessageCircle className="h-4 w-4 text-green-600" aria-hidden />
+                Send the receipt on WhatsApp
+              </label>
+            )}
             {!cart.customerName && !cart.customerPhone && (
               <p className="flex items-center gap-1 text-xs text-ink-subtle">
                 <UserRound className="h-3 w-3" /> Walk-in customer

@@ -1,5 +1,5 @@
 import { api } from '@/services/api';
-import type { OrderDetail, PosCheckoutRequest, PosProduct, PosRefundRequest, PosTab, PosTabCreateRequest, PosTabDetail, PosTabSettleRequest, PosTabStatus, VendorOrderFull } from '@/types/api';
+import type { OrderDetail, PosCheckoutRequest, PosProduct, PosReceiptWhatsAppRequest, PosReceiptWhatsAppResponse, PosRefundRequest, PosTab, PosTabCreateRequest, PosTabDetail, PosTabSettleRequest, PosTabStatus, VendorOrderFull } from '@/types/api';
 
 // POS is served by api-services (/api/v2/vendors/pos/*). `target: 'vendor'` resolves to the same origin unless
 // VITE_VENDOR_API_BASE_URL points it at a separate deployment.
@@ -58,6 +58,11 @@ export const posApi = api.injectEndpoints({
         { type: 'Products', id: 'LIST' },
       ],
     }),
+    /** WhatsApp the customer the link to this sale's receipt (fills in a name/number given here). Once a minute at most. */
+    posSendReceipt: build.mutation<PosReceiptWhatsAppResponse, { orderId: number } & PosReceiptWhatsAppRequest>({
+      query: ({ orderId, ...data }) => ({ url: `/api/v2/vendors/pos/orders/${orderId}/receipt/whatsapp/`, method: 'POST', data, target: 'vendor' }),
+      invalidatesTags: (_r, _e, { orderId }) => [{ type: 'Order', id: orderId }, { type: 'PosSales', id: 'LIST' }],
+    }),
     /** Tabs: a running bill per table or customer, settled (paid) once at the end. Open tabs by default. */
     posTabs: build.query<PosTab[], PosTabStatus | void>({
       query: (status) => ({ url: '/api/v2/vendors/pos/tabs/', params: { status: status || 'open' }, target: 'vendor' }),
@@ -84,6 +89,6 @@ export const posApi = api.injectEndpoints({
   }),
 });
 
-export const { usePosTabsQuery, usePosTabQuery, usePosOpenTabMutation, usePosSettleTabMutation, usePosCancelTabMutation, usePosRefundMutation } = posApi;
+export const { usePosTabsQuery, usePosTabQuery, usePosOpenTabMutation, usePosSettleTabMutation, usePosCancelTabMutation, usePosRefundMutation, usePosSendReceiptMutation } = posApi;
 
 export const { useLazyPosLookupBarcodeQuery, usePosSearchQuery, usePosCheckoutMutation, usePosConfirmPaymentMutation } = posApi;
