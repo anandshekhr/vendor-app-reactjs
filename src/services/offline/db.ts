@@ -42,6 +42,8 @@ export interface OfflineSale {
   paymentMethod: PosPaymentMethod;
   customerName: string;
   customerPhone: string;
+  /** WhatsApp the receipt link to the customer once the sale syncs. Missing on sales saved before this option. */
+  sendReceipt?: boolean;
   provisionalTotal: string;
   status: OfflineSaleStatus;
   attempts: number;

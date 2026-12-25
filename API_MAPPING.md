@@ -191,6 +191,8 @@ Gap G-8 (high priority): there is **no stock-movement ledger** (no model, no end
 
 Gap G-9 (resolved): checkout is idempotent, takes a checked `discount_amount` (the till offers ₹ or %, sent as ₹), and adds GST on top per line for products whose price excludes it (`tax_percentage`/`price_includes_gst`, shown in the cart as "GST added"). `POST /api/v2/vendors/pos/orders/<id>/refund/` (`{reason, items?, restock, refund_method?}` + `Idempotency-Key`, owner/manager only) refunds items or, with no items, cancels the sale; the sale detail shows `refunds`, `refunded_amount` and `can_refund`. UPI/card are still marked paid without payment-provider confirmation. See the offline policy below.
 
+POS receipts on WhatsApp: checkout takes `send_receipt` (default true). When the sale has both `customer_name` and `customer_phone` (and isn't a tab round), the API WhatsApps the customer a link to the public receipt page (`invoice_url`, `/vendors/orders/<token>/invoice/`, no login), using the approved `tnbs_order_invoice` template. The response's `receipt_whatsapp` says what happened: `queued`, `no_contact`, `invalid_phone`, `unavailable` (not set up: no `PUBLIC_BASE_URL` or template), or null when not asked. Offline sales keep the cashier's choice until they sync. `POST /api/v2/vendors/pos/orders/<id>/receipt/whatsapp/` (`{customer_name?, customer_phone?}`, at most once a minute per sale; staff allowed) sends it later or again from the sale page, filling in a missing name or number. The detail's `receipt_whatsapp_available` tells the portal whether to offer it. The sales list (`GET /api/v2/vendors/orders/`) is newest first, with offline sales placed at `sold_at`.
+
 ## 10. Services, bookings, employees (service providers)
 
 | Feature | Method & path | Notes |

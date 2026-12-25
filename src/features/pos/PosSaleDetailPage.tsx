@@ -5,6 +5,7 @@ import { Button, Card, CardBody, CardHeader, Field, Input, Skeleton } from '@/co
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { PosRefundCard } from './PosRefundCard';
+import { PosReceiptWhatsAppCard } from './PosReceiptWhatsAppCard';
 import { useAppSelector } from '@/hooks/store';
 import { Receipt, printReceipt } from '@/services/printing/Receipt';
 import { formatDateTime } from '@/utils/format';
@@ -39,7 +40,7 @@ export function PosSaleDetailPage() {
         description={`${o.source === 'pos' ? 'In-store sale' : 'Online order'} · ${formatDateTime(o.created_at)}`}
         actions={
           <>
-            {o.invoice_url && (
+            {o.invoice_url && o.source !== 'pos' && (
               <a href={o.invoice_url} target="_blank" rel="noreferrer">
                 <Button variant="outline" leftIcon={<ExternalLink className="h-4 w-4" />}>
                   Server invoice
@@ -119,6 +120,7 @@ export function PosSaleDetailPage() {
               </CardBody>
             </Card>
           )}
+          {o.source === 'pos' && scoped.data.items !== undefined && <PosReceiptWhatsAppCard key={scoped.data.id} order={scoped.data} />}
           {o.source === 'pos' && scoped.data.items !== undefined && <PosRefundCard order={scoped.data} />}
         </div>
       </div>

@@ -816,7 +816,8 @@ export function createMockDb() {
       refunded_amount: o.refunded_amount ?? '0.00',
       refunds: (posRefunds[o.id] ?? []).map((r) => r.refund),
       can_refund: o.source === 'pos' && o.status !== 'cancelled' && mockRole() !== 'staff' && !(o.pos_tab && posTabs.find((t) => t.id === o.pos_tab)?.status === 'open'),
-      invoice_url: null,
+      invoice_url: o.source === 'pos' ? `https://api.example.com/vendors/orders/${o.invoice_token ?? o.id}/invoice/` : null,
+      receipt_whatsapp_available: o.source === 'pos' ? true : null,
       platform_order_id: o.order,
       delivery: db.delivery(o),
       delivery_by: db.deliveryBy[o.id] ?? '',
@@ -1088,7 +1089,13 @@ export function createMockDb() {
       };
       orders.unshift(order);
       if (ref) posKeys.set(ref, order.id);
-      return [201, { ...order, replayed: false }];
+      // Like the server: the receipt goes on WhatsApp only with both a name and a valid number, never for a tab round.
+      const wantsReceipt = body.send_receipt !== false && !tab;
+      const digits = order.customer_phone.replace(/\D/g, '');
+      const validPhone = digits.length === 10 || (digits.length === 12 && digits.startsWith('91')) || (digits.length === 11 && digits.startsWith('0'));
+      const receipt = !wantsReceipt ? null : !(order.customer_name.trim() && order.customer_phone.trim()) ? 'no_contact' : validPhone ? 'queued' : 'invalid_phone';
+      if (receipt === 'queued') history[order.id] = [...db.orderDetail(order).history, { id: Date.now(), from_status: 'delivered', to_status: 'delivered', note: 'Receipt sent on WhatsApp.', changed_by: 1, created_at: new Date().toISOString() }];
+      return [201, { ...order, replayed: false, receipt_whatsapp: receipt }];
     },
     listPosTabs(status = 'open'): [number, unknown] {
       const tabs = posTabs.filter((t) => t.status === status);
@@ -1152,6 +1159,19 @@ export function createMockDb() {
       return [200, tabDetail(t)];
     },
     /** Cancel a POS sale or refund some items (api-services api/v2/pos_refunds.py). */
+    posSendReceipt(id: number, body: any): [number, unknown] {
+      const o = orders.find((x) => x.id === id);
+      if (!o) return [404, { detail: 'Not found.' }];
+      if (o.source !== 'pos') return [409, { detail: 'Only POS sales have a receipt to send here.', code: 'not_pos' }];
+      if (body?.customer_name?.trim()) o.customer_name = body.customer_name.trim();
+      if (body?.customer_phone?.trim()) {
+        if (body.customer_phone.replace(/\D/g, '').length < 10) return [400, { detail: 'That is not a valid Indian mobile number.', code: 'invalid_phone' }];
+        o.customer_phone = body.customer_phone.trim();
+      }
+      if (!o.customer_phone) return [400, { detail: "Add the customer's WhatsApp number.", code: 'no_contact' }];
+      (history[o.id] ??= [...db.orderDetail(o).history]).push({ id: Date.now(), from_status: o.status, to_status: o.status, note: 'Receipt sent on WhatsApp.', changed_by: 1, created_at: new Date().toISOString() });
+      return [200, { receipt_whatsapp: 'queued', receipt_url: `https://api.example.com/vendors/orders/${o.invoice_token ?? o.id}/invoice/`, customer_name: o.customer_name, customer_phone: o.customer_phone }];
+    },
     posRefund(id: number, body: any, key?: string): [number, unknown] {
       const o = orders.find((x) => x.id === id);
       if (!o) return [404, { detail: 'Not found.' }];
