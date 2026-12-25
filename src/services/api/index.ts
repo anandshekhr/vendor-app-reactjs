@@ -46,6 +46,7 @@ export const TAGS = [
   'ShopQr',
   'DigitalProducts',
   'DigitalProduct',
+  'Coupons',
 ] as const;
 
 /** Single RTK Query API; each feature injects its own endpoints (see features/<name>/api.ts). */
