@@ -1693,3 +1693,46 @@ export interface MyContact {
   email: string;
   is_email_verified: boolean;
 }
+
+// ─── Shop coupons (GET/POST /vendor/dashboard/api/coupons/, PATCH/DELETE …/coupons/<id>/) ───
+
+/** active: on and in date; scheduled: starts later; expired: end date passed; off: switched off. */
+export type ShopCouponStatus = 'active' | 'scheduled' | 'expired' | 'off';
+
+/**
+ * A shop's own coupon. It works only on this shop's items (the minimum order counts them alone) and only this shop
+ * pays for the discount.
+ */
+export interface ShopCoupon {
+  id: number;
+  /** Upper-case; unique across the whole marketplace. */
+  code: string;
+  description: string;
+  discount_type: 'percentage' | 'fixed';
+  discount_value: Decimal;
+  min_order_amount: Decimal;
+  /** Cap on a percentage discount; null = no cap. */
+  max_discount: Decimal | null;
+  /** Total uses; 0 = no limit. */
+  usage_limit: number;
+  /** Uses per customer; null = no limit. */
+  per_customer_limit: number | null;
+  new_customers_only: boolean;
+  valid_from: ISODateTime;
+  valid_to: ISODateTime;
+  active: boolean;
+  status: ShopCouponStatus;
+  /** Orders at this shop that used it (cancelled and failed ones left out). */
+  used_count: number;
+  /** Discount it gave on those orders. */
+  discount_given: Decimal;
+}
+
+export type ShopCouponInput = Omit<ShopCoupon, 'id' | 'status' | 'used_count' | 'discount_given'>;
+
+export interface ShopCouponList {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: ShopCoupon[];
+}

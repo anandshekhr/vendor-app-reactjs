@@ -32,6 +32,7 @@ const PosTabsPage = page(() => import('@/features/pos/PosTabsPage'), 'PosTabsPag
 const SubscriptionsPage = page(() => import('@/features/subscriptions/SubscriptionsPage'), 'SubscriptionsPage');
 const CustomersPage = page(() => import('@/features/customers/CustomersPage'), 'CustomersPage');
 const CustomerDetailPage = page(() => import('@/features/customers/CustomerDetailPage'), 'CustomerDetailPage');
+const CouponsPage = page(() => import('@/features/coupons/CouponsPage'), 'CouponsPage');
 const ChatPage = page(() => import('@/features/chat/ChatPage'), 'ChatPage');
 const ServicesPage = page(() => import('@/features/services/ServicesPage'), 'ServicesPage');
 const ServiceFormPage = page(() => import('@/features/services/ServiceFormPage'), 'ServiceFormPage');
@@ -117,6 +118,7 @@ export const routes: RouteObject[] = [
       { path: 'subscriptions', element: gated('subscriptions', <SubscriptionsPage />) },
       { path: 'customers', element: gated('customers', <CustomersPage />) },
       { path: 'customers/:key', element: gated('customers', <CustomerDetailPage />) },
+      { path: 'coupons', element: gated('coupons', <CouponsPage />) },
       { path: 'chat', element: gated('chat', <ChatPage />) },
       { path: 'chat/:conversationId', element: gated('chat', <ChatPage />) },
 

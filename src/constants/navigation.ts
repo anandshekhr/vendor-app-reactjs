@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  BadgePercent,
   Receipt,
   Bell,
   Boxes,
@@ -80,6 +81,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Customers',
     items: [
       { label: 'Customers', to: '/customers', icon: Users, capability: 'customers' },
+      { label: 'Coupons', to: '/coupons', icon: BadgePercent, capability: 'coupons' },
       { label: 'Messages', to: '/chat', icon: MessageSquare, capability: 'chat', badgeKey: 'chat' },
     ],
   },

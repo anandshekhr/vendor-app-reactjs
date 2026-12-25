@@ -9,7 +9,7 @@
 import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import { installMockAdapter } from '../client';
 import { MOCK_RAZORPAY_KEY } from '../../payments/razorpay';
-import type { ApplicantApplication, ProductSubscriptionRow, TeamArea, TeamMember, TeamRole } from '@/types/api';
+import type { ApplicantApplication, ProductSubscriptionRow, ShopCoupon, ShopCouponStatus, TeamArea, TeamMember, TeamRole } from '@/types/api';
 import { createMockDb, type MockDb } from './data';
 
 type Handler = (ctx: { params: Record<string, string>; query: URLSearchParams; body: any; db: MockDb; headers: Record<string, string> }) => [number, unknown];
@@ -238,6 +238,111 @@ on('PATCH', '/vendor/dashboard/api/store/profile/', ({ db, body }) => {
   return [200, { ...db.shop, paused_for_dues: db.billingPaused() }];
 });
 on('GET', '/vendor/dashboard/api/store/hours/', ({ db }) => [200, db.hours]);
+
+// ─── Shop coupons (mirrors vendor_dashboard/api/views.py ShopCouponListCreateView/DetailView) ───
+// Owners and managers only (area "coupons"). Codes are unique across the marketplace; WELCOME50 stands in for one
+// that another shop or the platform already uses.
+const couponsByDb = new WeakMap<MockDb, ShopCoupon[]>();
+function mockCoupons(db: MockDb): ShopCoupon[] {
+  let rows = couponsByDb.get(db);
+  if (!rows) {
+    const day = 86_400_000;
+    const at = (d: number) => new Date(Date.now() + d * day).toISOString();
+    const base = { description: '', min_order_amount: '0.00', max_discount: null, usage_limit: 0, per_customer_limit: null, new_customers_only: false, active: true };
+    rows = [
+      { ...base, id: 2, code: 'DIWALI20', description: 'Festive offer', discount_type: 'percentage', discount_value: '20.00', max_discount: '150.00', min_order_amount: '300.00', valid_from: at(-3), valid_to: at(10), status: 'active', used_count: 14, discount_given: '1830.00' },
+      { ...base, id: 1, code: 'FIRST50', discount_type: 'fixed', discount_value: '50.00', new_customers_only: true, per_customer_limit: 1, valid_from: at(-40), valid_to: at(-10), status: 'expired', used_count: 22, discount_given: '1100.00' },
+    ];
+    couponsByDb.set(db, rows);
+  }
+  return rows;
+}
+const couponsForbidden = (): [number, unknown] | null => (mockRole() === 'staff' ? [403, { detail: "Your role (Staff) can't use this. Ask the shop owner." }] : null);
+function couponStatus(c: Pick<ShopCoupon, 'active' | 'valid_from' | 'valid_to'>): ShopCouponStatus {
+  const now = Date.now();
+  if (!c.active) return 'off';
+  if (now < Date.parse(c.valid_from)) return 'scheduled';
+  if (now > Date.parse(c.valid_to)) return 'expired';
+  return 'active';
+}
+function couponErrors(db: MockDb, c: Partial<ShopCoupon>, id?: number): Record<string, string[]> | null {
+  const errors: Record<string, string> = {};
+  const code = String(c.code ?? '').trim().toUpperCase();
+  if (!/^[A-Z0-9_-]+$/.test(code)) errors.code = 'Use letters and numbers only (dash and underscore allowed).';
+  else if (code === 'WELCOME50' || mockCoupons(db).some((x) => x.code === code && x.id !== id)) errors.code = 'This code is already in use. Choose another one.';
+  const value = Number(c.discount_value);
+  if (!(value > 0)) errors.discount_value = 'Enter a discount above zero.';
+  else if (c.discount_type === 'percentage' && value > 100) errors.discount_value = 'A percentage discount can be at most 100.';
+  if (c.valid_from && c.valid_to && Date.parse(c.valid_from) >= Date.parse(c.valid_to)) errors.valid_to = 'The end must be after the start.';
+  // DRF sends each field's errors as a list.
+  return Object.keys(errors).length ? Object.fromEntries(Object.entries(errors).map(([k, v]) => [k, [v]])) : null;
+}
+const money = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v).toFixed(2));
+function couponFrom(body: any, prev?: ShopCoupon): ShopCoupon {
+  const merged = { ...(prev ?? {}), ...body } as ShopCoupon;
+  const row: ShopCoupon = {
+    id: prev?.id ?? 0,
+    code: String(merged.code).trim().toUpperCase(),
+    description: String(merged.description ?? ''),
+    discount_type: merged.discount_type === 'fixed' ? 'fixed' : 'percentage',
+    discount_value: money(merged.discount_value) ?? '0.00',
+    min_order_amount: money(merged.min_order_amount) ?? '0.00',
+    max_discount: money(merged.max_discount),
+    usage_limit: Number(merged.usage_limit ?? 0) || 0,
+    per_customer_limit: merged.per_customer_limit ? Number(merged.per_customer_limit) : null,
+    new_customers_only: Boolean(merged.new_customers_only),
+    valid_from: merged.valid_from,
+    valid_to: merged.valid_to,
+    active: merged.active !== false,
+    status: 'active',
+    used_count: prev?.used_count ?? 0,
+    discount_given: prev?.discount_given ?? '0.00',
+  };
+  row.status = couponStatus(row);
+  return row;
+}
+on('GET', '/vendor/dashboard/api/coupons/', ({ db, query }) => {
+  const denied = couponsForbidden();
+  if (denied) return denied;
+  const status = query.get('status');
+  const q = (query.get('search') ?? '').toLowerCase();
+  const rows = mockCoupons(db)
+    .map((c) => ({ ...c, status: couponStatus(c) }))
+    .filter((c) => (!status || c.status === status) && (!q || c.code.toLowerCase().includes(q) || c.description.toLowerCase().includes(q)))
+    .sort((a, b) => b.id - a.id);
+  return [200, paginate(rows, query, 20)];
+});
+on('POST', '/vendor/dashboard/api/coupons/', ({ db, body }) => {
+  const denied = couponsForbidden();
+  if (denied) return denied;
+  const errors = couponErrors(db, body ?? {});
+  if (errors) return [400, errors];
+  const rows = mockCoupons(db);
+  const row = { ...couponFrom(body), id: Math.max(0, ...rows.map((c) => c.id)) + 1 };
+  rows.push(row);
+  return [201, row];
+});
+on('PATCH', '/vendor/dashboard/api/coupons/:id/', ({ db, params, body }) => {
+  const denied = couponsForbidden();
+  if (denied) return denied;
+  const rows = mockCoupons(db);
+  const i = rows.findIndex((c) => c.id === Number(params.id));
+  if (i < 0) return [404, { detail: 'Not found.' }];
+  const next = couponFrom(body, rows[i]);
+  const errors = couponErrors(db, next, next.id);
+  if (errors) return [400, errors];
+  rows[i] = next;
+  return [200, next];
+});
+on('DELETE', '/vendor/dashboard/api/coupons/:id/', ({ db, params }) => {
+  const denied = couponsForbidden();
+  if (denied) return denied;
+  const rows = mockCoupons(db);
+  const i = rows.findIndex((c) => c.id === Number(params.id));
+  if (i < 0) return [404, { detail: 'Not found.' }];
+  rows.splice(i, 1);
+  return [204, null];
+});
 
 // ─── Holidays, shop address, own contact details (vendor_dashboard/api/shop_settings.py) ───
 const holidays: { id: number; start_date: string; end_date: string; note: string }[] = [];
