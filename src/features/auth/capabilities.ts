@@ -15,6 +15,8 @@ export type Capability =
   | 'employees'
   | 'availability'
   | 'customers'
+  /** The shop's own coupons (owner and managers: area "coupons"). */
+  | 'coupons'
   | 'chat'
   | 'wallet'
   | 'reports'
@@ -34,7 +36,7 @@ export type Capability =
   | 'settings';
 
 const COMMON: Capability[] = ['dashboard', 'customers', 'chat', 'wallet', 'billing', 'reports', 'notifications', 'profile', 'documents', 'team', 'settings'];
-const PRODUCT: Capability[] = ['products', 'inventory', 'scanner', 'pos', 'orders', 'subscriptions', 'delivery'];
+const PRODUCT: Capability[] = ['products', 'inventory', 'scanner', 'pos', 'orders', 'subscriptions', 'delivery', 'coupons'];
 const SERVICE: Capability[] = ['services', 'bookings', 'employees', 'availability'];
 
 /**
@@ -62,6 +64,7 @@ const AREA_OF: Record<Capability, TeamArea | null> = {
   employees: 'services',
   availability: 'services',
   customers: 'customers',
+  coupons: 'coupons',
   chat: 'chat',
   wallet: 'wallet',
   billing: 'billing',
