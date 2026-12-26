@@ -20,6 +20,8 @@ export interface BusinessSnapshot {
   isPrintShop?: boolean;
   /** Digital products are on for this shop (GET .../digital-products/limits/ answers; 404 while switched off). */
   digitalProducts?: boolean;
+  /** Wholesale is on for this shop (GET .../wholesale/status/ answers); canSell once the application is approved. */
+  wholesale?: { canSell: boolean; canBuy?: boolean; status: string | null };
   /** Who this login is in the shop. Missing on snapshots from before vendor teams: treat as owner. */
   role?: TeamRole;
   roleLabel?: string;
