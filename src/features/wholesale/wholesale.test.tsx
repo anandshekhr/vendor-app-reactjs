@@ -34,8 +34,11 @@ describe('wholesale helpers', () => {
   it('shows wholesale only when the server has it on, and the catalogue only once approved', () => {
     expect(wholesaleCapabilities(undefined)).toEqual([]);
     expect(wholesaleCapabilities({ canSell: false })).toEqual(['wholesale']);
-    expect(wholesaleCapabilities({ canSell: true })).toEqual(['wholesale', 'wholesaleOffers']);
-    expect(wholesaleCapabilities({ canSell: true }, ['dashboard', 'orders', 'pos'])).toEqual([]);
+    expect(wholesaleCapabilities({ canSell: true })).toEqual(['wholesale', 'wholesaleOffers', 'wholesaleSell']);
+    expect(wholesaleCapabilities({ canSell: false, canBuy: true })).toEqual(['wholesale', 'wholesaleBuy']);
+    // A manager with the Orders area handles wholesale orders, but not the catalogue or the application.
+    expect(wholesaleCapabilities({ canSell: true }, ['dashboard', 'orders', 'pos'])).toEqual(['wholesaleSell']);
+    expect(wholesaleCapabilities({ canSell: true }, ['dashboard', 'pos'])).toEqual([]);
   });
 });
 

@@ -35,6 +35,22 @@ const CustomerDetailPage = page(() => import('@/features/customers/CustomerDetai
 const CouponsPage = page(() => import('@/features/coupons/CouponsPage'), 'CouponsPage');
 const WholesaleSellerPage = page(() => import('@/features/wholesale/WholesaleSellerPage'), 'WholesaleSellerPage');
 const WholesaleOffersPage = page(() => import('@/features/wholesale/WholesaleOffersPage'), 'WholesaleOffersPage');
+const MarketplacePage = page(() => import('@/features/wholesale/MarketplacePage'), 'MarketplacePage');
+const CartPage = page(() => import('@/features/wholesale/CartPage'), 'CartPage');
+const PurchasesPage = page(() => import('@/features/wholesale/OrdersPages'), 'PurchasesPage');
+const PurchaseDetailPage = page(() => import('@/features/wholesale/OrdersPages'), 'PurchaseDetailPage');
+const SalesOrdersPage = page(() => import('@/features/wholesale/OrdersPages'), 'SalesOrdersPage');
+const SalesOrderDetailPage = page(() => import('@/features/wholesale/OrdersPages'), 'SalesOrderDetailPage');
+const RfqListPage = page(() => import('@/features/wholesale/RfqPages'), 'RfqListPage');
+const NewRfqPage = page(() => import('@/features/wholesale/RfqPages'), 'NewRfqPage');
+const RfqDetailPage = page(() => import('@/features/wholesale/RfqPages'), 'RfqDetailPage');
+const QuoteRequestsPage = page(() => import('@/features/wholesale/RfqPages'), 'QuoteRequestsPage');
+const QuoteRequestDetailPage = page(() => import('@/features/wholesale/RfqPages'), 'QuoteRequestDetailPage');
+const SuppliersPage = page(() => import('@/features/wholesale/NetworkPages'), 'SuppliersPage');
+const BuyersPage = page(() => import('@/features/wholesale/NetworkPages'), 'BuyersPage');
+const WarehousesPage = page(() => import('@/features/wholesale/NetworkPages'), 'WarehousesPage');
+const RestockPage = page(() => import('@/features/wholesale/NetworkPages'), 'RestockPage');
+const WholesaleReportsPage = page(() => import('@/features/wholesale/WholesaleReports'), 'WholesaleReportsPage');
 const ChatPage = page(() => import('@/features/chat/ChatPage'), 'ChatPage');
 const ServicesPage = page(() => import('@/features/services/ServicesPage'), 'ServicesPage');
 const ServiceFormPage = page(() => import('@/features/services/ServiceFormPage'), 'ServiceFormPage');
@@ -123,6 +139,22 @@ export const routes: RouteObject[] = [
       { path: 'coupons', element: gated('coupons', <CouponsPage />) },
       { path: 'wholesale/seller', element: gated('wholesale', <WholesaleSellerPage />) },
       { path: 'wholesale/offers', element: gated('wholesaleOffers', <WholesaleOffersPage />) },
+      { path: 'wholesale/market', element: gated('wholesaleBuy', <MarketplacePage />) },
+      { path: 'wholesale/cart', element: gated('wholesaleBuy', <CartPage />) },
+      { path: 'wholesale/purchases', element: gated('wholesaleBuy', <PurchasesPage />) },
+      { path: 'wholesale/purchases/:id', element: gated('wholesaleBuy', <PurchaseDetailPage />) },
+      { path: 'wholesale/rfq', element: gated('wholesaleBuy', <RfqListPage />) },
+      { path: 'wholesale/rfq/new', element: gated('wholesaleBuy', <NewRfqPage />) },
+      { path: 'wholesale/rfq/:id', element: gated('wholesaleBuy', <RfqDetailPage />) },
+      { path: 'wholesale/suppliers', element: gated('wholesaleBuy', <SuppliersPage />) },
+      { path: 'wholesale/restock', element: gated('wholesaleBuy', <RestockPage />) },
+      { path: 'wholesale/sales', element: gated('wholesaleSell', <SalesOrdersPage />) },
+      { path: 'wholesale/sales/:id', element: gated('wholesaleSell', <SalesOrderDetailPage />) },
+      { path: 'wholesale/quotations', element: gated('wholesaleSell', <QuoteRequestsPage />) },
+      { path: 'wholesale/quotations/:id', element: gated('wholesaleSell', <QuoteRequestDetailPage />) },
+      { path: 'wholesale/buyers', element: gated('wholesaleSell', <BuyersPage />) },
+      { path: 'wholesale/warehouses', element: gated('wholesaleSell', <WarehousesPage />) },
+      { path: 'wholesale/reports', element: gated('wholesale', <WholesaleReportsPage />) },
       { path: 'chat', element: gated('chat', <ChatPage />) },
       { path: 'chat/:conversationId', element: gated('chat', <ChatPage />) },
 

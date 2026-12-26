@@ -39,7 +39,7 @@ export function createWholesaleMock(masters: () => MasterCatalogItem[], stockFor
       kinds: [], status: 'draft', status_label: 'Draft', can_sell: false, legal_name: 'Sharma General Store',
       registration_type: '', registration_number: '', gstin: '', warehouse_address: '', warehouse_pincode: '',
       category_ids: [], brands: '', min_order_value: '0.00', serviceable_pincodes: [], service_radius_km: null,
-      own_delivery: true, platform_delivery: false, dispatch_days: 1, return_policy: '', cancellation_policy: '',
+      own_delivery: true, platform_delivery: false, delivery_charge: '0.00', free_delivery_above: null, allows_pickup: false, dispatch_days: 1, return_policy: '', cancellation_policy: '',
       payment_terms: '', submitted_at: null, reviewed_at: null, review_note: '', missing: {}, documents: [],
     };
   }
@@ -136,27 +136,6 @@ export function createWholesaleMock(masters: () => MasterCatalogItem[], stockFor
     return Object.keys(e).length ? e : null;
   }
 
-  function quote(o: WholesaleOffer, quantity: number): OfferQuote {
-    const tier = [...o.tiers].filter((t) => t.min_quantity <= quantity).sort((a, b) => b.min_quantity - a.min_quantity)[0];
-    const unit = Number(tier ? tier.price : o.price);
-    const line = Math.round(unit * quantity * 100) / 100;
-    const rate = Number(o.effective_tax_percentage);
-    const subtotal = o.price_includes_gst ? Math.round((line * 100 * 100) / (100 + rate)) / 100 : line;
-    const total = o.price_includes_gst ? line : Math.round((line + (line * rate) / 100) * 100) / 100;
-    const problems: Record<string, string> = {};
-    const label = o.unit_label;
-    if (quantity < o.min_quantity) problems.min_quantity = `The minimum order is ${countUnits(o.min_quantity, label)}.`;
-    else if (o.max_quantity && quantity > o.max_quantity) problems.max_quantity = `At most ${countUnits(o.max_quantity, label)} per order.`;
-    if (o.quantity_step > 1 && quantity % o.quantity_step) problems.quantity_step = `Order in multiples of ${countUnits(o.quantity_step, label)}.`;
-    if (quantity > o.available_quantity) problems.stock = `Only ${countUnits(o.available_quantity, label)} in stock.`;
-    const units = quantity * o.units_per_pack;
-    return {
-      quantity, unit_price: unit.toFixed(2), tier_min_quantity: tier?.min_quantity ?? null, subtotal: subtotal.toFixed(2),
-      tax_percentage: rate.toFixed(2), tax_amount: (total - subtotal).toFixed(2), total: total.toFixed(2),
-      retail_units: units, retail_unit_cost: (total / units).toFixed(2), ok: !Object.keys(problems).length, problems,
-    };
-  }
-
   return {
     status(): Result {
       const denied = guard();
@@ -226,6 +205,11 @@ export function createWholesaleMock(masters: () => MasterCatalogItem[], stockFor
       return [204, null];
     },
     guard,
+    /** For the trade mock: this vendor's own seller record and offers. */
+    current(): { seller: WholesaleSeller | null; offers: WholesaleOffer[] } {
+      init();
+      return { seller: seller ? view(seller) : null, offers: offers.map((o) => offerFrom({}, o)) };
+    },
     /** Call guard() first. */
     listOffers(query: URLSearchParams): WholesaleOffer[] {
       const q = (query.get('search') ?? '').toLowerCase();
@@ -276,7 +260,42 @@ export function createWholesaleMock(masters: () => MasterCatalogItem[], stockFor
       const o = offers.find((x) => x.id === id);
       if (!o) return [404, { detail: 'Not found.' }];
       if (!Number.isInteger(quantity) || quantity < 1) return [400, { quantity: ['Enter a quantity between 1 and 1,000,000.'] }];
-      return [200, quote(offerFrom({}, o), quantity)];
+      return [200, quoteOffer(offerFrom({}, o), quantity)];
     },
+  };
+}
+
+/** The server's pricing.quote, for the mock: slab, GST, retail units and every rule the quantity breaks. */
+export function quoteOffer(
+  o: Pick<WholesaleOffer, 'tiers' | 'price' | 'effective_tax_percentage' | 'price_includes_gst' | 'unit_label' | 'min_quantity' | 'max_quantity' | 'quantity_step' | 'available_quantity' | 'units_per_pack'>,
+  quantity: number,
+  fixed?: { negotiated?: number | null; unitPrice?: number },
+): OfferQuote & { negotiated: boolean } {
+  let tier: PriceTier | undefined = [...o.tiers].filter((t) => t.min_quantity <= quantity).sort((a, b) => b.min_quantity - a.min_quantity)[0];
+  let unit = Number(tier ? tier.price : o.price);
+  let negotiated = false;
+  if (fixed?.unitPrice != null) {
+    unit = fixed.unitPrice;
+    tier = undefined;
+  } else if (fixed?.negotiated != null && fixed.negotiated < unit) {
+    unit = fixed.negotiated;
+    tier = undefined;
+    negotiated = true;
+  }
+  const line = Math.round(unit * quantity * 100) / 100;
+  const rate = Number(o.effective_tax_percentage);
+  const subtotal = o.price_includes_gst ? Math.round((line * 100 * 100) / (100 + rate)) / 100 : line;
+  const total = o.price_includes_gst ? line : Math.round((line + (line * rate) / 100) * 100) / 100;
+  const problems: Record<string, string> = {};
+  const label = o.unit_label;
+  if (quantity < o.min_quantity) problems.min_quantity = `The minimum order is ${countUnits(o.min_quantity, label)}.`;
+  else if (o.max_quantity && quantity > o.max_quantity) problems.max_quantity = `At most ${countUnits(o.max_quantity, label)} per order.`;
+  if (o.quantity_step > 1 && quantity % o.quantity_step) problems.quantity_step = `Order in multiples of ${countUnits(o.quantity_step, label)}.`;
+  if (quantity > o.available_quantity) problems.stock = `Only ${countUnits(o.available_quantity, label)} in stock.`;
+  const units = quantity * o.units_per_pack;
+  return {
+    quantity, unit_price: unit.toFixed(2), tier_min_quantity: tier?.min_quantity ?? null, subtotal: subtotal.toFixed(2),
+    tax_percentage: rate.toFixed(2), tax_amount: (total - subtotal).toFixed(2), total: total.toFixed(2),
+    retail_units: units, retail_unit_cost: (total / units).toFixed(2), ok: !Object.keys(problems).length, problems, negotiated,
   };
 }

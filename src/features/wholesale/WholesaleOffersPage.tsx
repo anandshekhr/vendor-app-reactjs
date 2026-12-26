@@ -32,7 +32,7 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: 'false', label: 'Switched off' },
 ];
 
-function ProductPicker({ onPick }: { onPick: (id: number, name: string) => void }) {
+export function ProductPicker({ onPick }: { onPick: (id: number, name: string) => void }) {
   const [search, setSearch] = useState('');
   const q = useDebounce(search.trim(), 300);
   const { data, isFetching } = useListMasterCatalogQuery({ search: q, page: 1 }, { skip: q.length < 2 });

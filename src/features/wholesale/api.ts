@@ -44,6 +44,11 @@ export interface WholesaleSeller {
   service_radius_km: string | null;
   own_delivery: boolean;
   platform_delivery: boolean;
+  /** Charge per order when you deliver yourself; free above free_delivery_above. */
+  delivery_charge?: string;
+  free_delivery_above?: string | null;
+  /** Buyers may collect orders from you. */
+  allows_pickup?: boolean;
   dispatch_days: number;
   return_policy: string;
   cancellation_policy: string;

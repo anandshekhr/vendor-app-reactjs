@@ -45,6 +45,9 @@ interface Form {
   service_radius_km: string;
   own_delivery: boolean;
   platform_delivery: boolean;
+  delivery_charge: string;
+  free_delivery_above: string;
+  allows_pickup: boolean;
   dispatch_days: string;
   return_policy: string;
   cancellation_policy: string;
@@ -66,6 +69,9 @@ function formFrom(s: WholesaleSeller): Form {
     service_radius_km: s.service_radius_km ? String(Number(s.service_radius_km)) : '',
     own_delivery: s.own_delivery,
     platform_delivery: s.platform_delivery,
+    delivery_charge: Number(s.delivery_charge ?? 0) ? String(Number(s.delivery_charge)) : '',
+    free_delivery_above: s.free_delivery_above ? String(Number(s.free_delivery_above)) : '',
+    allows_pickup: s.allows_pickup ?? false,
     dispatch_days: String(s.dispatch_days),
     return_policy: s.return_policy,
     cancellation_policy: s.cancellation_policy,
@@ -88,6 +94,9 @@ function inputFrom(f: Form): WholesaleSellerInput {
     service_radius_km: f.service_radius_km.trim() || null,
     own_delivery: f.own_delivery,
     platform_delivery: f.platform_delivery,
+    delivery_charge: f.delivery_charge.trim() || '0',
+    free_delivery_above: f.free_delivery_above.trim() || null,
+    allows_pickup: f.allows_pickup,
     dispatch_days: Number(f.dispatch_days) || 0,
     return_policy: f.return_policy.trim(),
     cancellation_policy: f.cancellation_policy.trim(),
@@ -252,7 +261,7 @@ export function WholesaleSellerPage() {
   // Keep the menu in step (Wholesale catalogue appears once approved) without signing in again.
   useEffect(() => {
     if (!seller || !business) return;
-    const next = { canSell: seller.can_sell, status: seller.status };
+    const next = { canSell: seller.can_sell, canBuy: business.wholesale?.canBuy, status: seller.status };
     if (business.wholesale?.canSell !== next.canSell || business.wholesale?.status !== next.status) {
       dispatch(businessLoaded({ ...business, wholesale: next }));
     }
@@ -415,8 +424,21 @@ export function WholesaleSellerPage() {
                 <label className="flex items-center gap-2 text-sm">
                   <Checkbox checked={form.platform_delivery} onChange={(e) => set('platform_delivery', e.target.checked)} />I want TheNearByShop to arrange bulk delivery
                 </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={form.allows_pickup} onChange={(e) => set('allows_pickup', e.target.checked)} />Buyers may collect orders from me
+                </label>
                 {err('own_delivery') && <p className="text-xs text-red-600">{err('own_delivery')}</p>}
               </div>
+              {form.own_delivery && (
+                <>
+                  <Field label="My delivery charge per order (₹)" hint="Leave empty for free delivery." error={err('delivery_charge')}>
+                    <Input inputMode="decimal" value={form.delivery_charge} onChange={(e) => set('delivery_charge', e.target.value)} />
+                  </Field>
+                  <Field label="Free delivery above (₹)" hint="Order value before GST. Leave empty to always charge." error={err('free_delivery_above')}>
+                    <Input inputMode="decimal" value={form.free_delivery_above} onChange={(e) => set('free_delivery_above', e.target.value)} />
+                  </Field>
+                </>
+              )}
             </div>
           </Card>
 

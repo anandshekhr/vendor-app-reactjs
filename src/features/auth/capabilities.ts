@@ -32,6 +32,10 @@ export type Capability =
   | 'wholesale'
   /** Wholesale catalogue: offers to other businesses (an approved wholesale seller). */
   | 'wholesaleOffers'
+  /** Buying wholesale: marketplace, cart, purchase orders, suppliers, quotations, restock (product shops). */
+  | 'wholesaleBuy'
+  /** Selling wholesale: sales orders, buyers and prices, quotations, warehouses (an approved wholesale seller). */
+  | 'wholesaleSell'
   | 'billing'
   | 'documents'
   /** The shop's team (owner only). */
@@ -80,6 +84,8 @@ const AREA_OF: Record<Capability, TeamArea | null> = {
   digital: 'catalogue',
   wholesale: 'store_settings',
   wholesaleOffers: 'catalogue',
+  wholesaleBuy: 'inventory',
+  wholesaleSell: 'orders',
   team: 'team',
   settings: null,
 };
@@ -110,10 +116,15 @@ export function digitalAllowed(type: BusinessType | null, featureOn: boolean, ar
 }
 
 /** Wholesale, from GET /vendor/dashboard/api/wholesale/status/ at sign-in (missing: off on the server, or staff). */
-export function wholesaleCapabilities(wholesale: { canSell: boolean } | undefined, areas?: readonly TeamArea[] | null): Capability[] {
+export function wholesaleCapabilities(
+  wholesale: { canSell: boolean; canBuy?: boolean } | undefined,
+  areas?: readonly TeamArea[] | null,
+): Capability[] {
   if (!wholesale) return [];
   const caps: Capability[] = [];
   if (areasAllow(areas, 'wholesale')) caps.push('wholesale');
   if (wholesale.canSell && areasAllow(areas, 'wholesaleOffers')) caps.push('wholesaleOffers');
+  if (wholesale.canSell && areasAllow(areas, 'wholesaleSell')) caps.push('wholesaleSell');
+  if (wholesale.canBuy && areasAllow(areas, 'wholesaleBuy')) caps.push('wholesaleBuy');
   return caps;
 }

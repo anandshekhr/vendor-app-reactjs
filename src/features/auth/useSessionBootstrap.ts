@@ -51,7 +51,7 @@ export function useSessionBootstrap() {
           (err) => (isApiError(err) && err.isNetworkError ? Boolean(cached?.digitalProducts) : false),
         );
         const wholesale = await wholesaleReq.unwrap().then(
-          (w) => ({ canSell: w.can_sell, status: w.seller?.status ?? null }),
+          (w) => ({ canSell: w.can_sell, canBuy: w.can_buy, status: w.seller?.status ?? null }),
           (err) => (isApiError(err) && err.isNetworkError ? cached?.wholesale : undefined),
         );
         if (cancelled) return;

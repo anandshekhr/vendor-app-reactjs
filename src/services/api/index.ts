@@ -49,6 +49,12 @@ export const TAGS = [
   'Coupons',
   'Wholesale',
   'WholesaleOffers',
+  'WholesaleMarket',
+  'WholesaleCart',
+  'WholesaleOrders',
+  'WholesaleOverview',
+  'WholesaleNetwork',
+  'WholesaleRfq',
 ] as const;
 
 /** Single RTK Query API; each feature injects its own endpoints (see features/<name>/api.ts). */
