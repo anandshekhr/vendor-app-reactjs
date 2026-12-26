@@ -28,6 +28,10 @@ export type Capability =
   | 'subscriptions'
   /** PDFs sold to read online or download: the server has digital products switched on for this shop. */
   | 'digital'
+  /** B2B wholesale application (the server has wholesale on; owner and managers). */
+  | 'wholesale'
+  /** Wholesale catalogue: offers to other businesses (an approved wholesale seller). */
+  | 'wholesaleOffers'
   | 'billing'
   | 'documents'
   /** The shop's team (owner only). */
@@ -74,6 +78,8 @@ const AREA_OF: Record<Capability, TeamArea | null> = {
   documents: 'documents',
   printing: 'printing',
   digital: 'catalogue',
+  wholesale: 'store_settings',
+  wholesaleOffers: 'catalogue',
   team: 'team',
   settings: null,
 };
@@ -101,4 +107,13 @@ export function areasAllow(areas: readonly TeamArea[] | null | undefined, capabi
 /** Digital products: a product-selling shop, the feature on for it on the server, and a role that manages the catalogue. */
 export function digitalAllowed(type: BusinessType | null, featureOn: boolean, areas?: readonly TeamArea[] | null): boolean {
   return (type === 'product' || type === 'hybrid') && featureOn && areasAllow(areas, 'digital');
+}
+
+/** Wholesale, from GET /vendor/dashboard/api/wholesale/status/ at sign-in (missing: off on the server, or staff). */
+export function wholesaleCapabilities(wholesale: { canSell: boolean } | undefined, areas?: readonly TeamArea[] | null): Capability[] {
+  if (!wholesale) return [];
+  const caps: Capability[] = [];
+  if (areasAllow(areas, 'wholesale')) caps.push('wholesale');
+  if (wholesale.canSell && areasAllow(areas, 'wholesaleOffers')) caps.push('wholesaleOffers');
+  return caps;
 }

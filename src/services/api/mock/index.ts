@@ -926,6 +926,22 @@ on('GET', '/api/v1/print-shop/agent/latest/', () => [200, {
   uploaded_at: '2026-12-12T10:00:00Z',
   download_url: 'https://api.example.com/api/v1/print-shop/agent/download/',
 }]);
+// ─── B2B wholesale (api-services apps.wholesale) ───
+const WS = '/vendor/dashboard/api/wholesale';
+on('GET', `${WS}/status/`, ({ db }) => db.wholesale.status());
+on('GET', `${WS}/seller/`, ({ db }) => db.wholesale.seller());
+on('PATCH', `${WS}/seller/`, ({ db, body }) => db.wholesale.updateSeller(body ?? {}));
+on('POST', `${WS}/seller/submit/`, ({ db }) => db.wholesale.submit());
+on('POST', `${WS}/seller/documents/`, ({ db, body }) => db.wholesale.uploadDocument(body));
+on('DELETE', `${WS}/seller/documents/:id/`, ({ db, params }) => db.wholesale.deleteDocument(Number(params.id)));
+on('GET', `${WS}/offers/`, ({ db, query }) => {
+  const denied = db.wholesale.guard();
+  return denied ?? [200, paginate(db.wholesale.listOffers(query), query, 20)];
+});
+on('POST', `${WS}/offers/`, ({ db, body }) => db.wholesale.createOffer(body ?? {}));
+on('PATCH', `${WS}/offers/:id/`, ({ db, params, body }) => db.wholesale.updateOffer(Number(params.id), body ?? {}));
+on('DELETE', `${WS}/offers/:id/`, ({ db, params }) => db.wholesale.deleteOffer(Number(params.id)));
+on('GET', `${WS}/offers/:id/price/`, ({ db, params, query }) => db.wholesale.quote(Number(params.id), Number(query.get('quantity'))));
 // ─── Digital products (api-services apps.digital) ───
 const DG = '/vendor/dashboard/api/digital-products';
 on('GET', `${DG}/limits/`, ({ db }) => db.digital.limits());

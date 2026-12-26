@@ -27,6 +27,8 @@ import {
   Printer,
   LifeBuoy,
   BookOpen,
+  Warehouse,
+  Container,
   type LucideIcon,
 } from 'lucide-react';
 import type { Capability } from '@/features/auth/capabilities';
@@ -66,6 +68,13 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: 'Digital products', to: '/digital-products', icon: BookOpen, capability: 'digital' },
       { label: 'Inventory', to: '/inventory', icon: Boxes, capability: 'inventory' },
       { label: 'Scan stock', to: '/scanner', icon: ScanBarcode, capability: 'scanner' },
+    ],
+  },
+  {
+    label: 'Wholesale',
+    items: [
+      { label: 'Wholesale catalogue', to: '/wholesale/offers', icon: Container, capability: 'wholesaleOffers' },
+      { label: 'Wholesale selling', to: '/wholesale/seller', icon: Warehouse, capability: 'wholesale' },
     ],
   },
   {
