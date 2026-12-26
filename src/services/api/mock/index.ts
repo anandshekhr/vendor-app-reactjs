@@ -926,6 +926,83 @@ on('GET', '/api/v1/print-shop/agent/latest/', () => [200, {
   uploaded_at: '2026-12-12T10:00:00Z',
   download_url: 'https://api.example.com/api/v1/print-shop/agent/download/',
 }]);
+// ─── B2B wholesale (api-services apps.wholesale) ───
+const WS = '/vendor/dashboard/api/wholesale';
+on('GET', `${WS}/status/`, ({ db }) => db.wholesale.status());
+on('GET', `${WS}/seller/`, ({ db }) => db.wholesale.seller());
+on('PATCH', `${WS}/seller/`, ({ db, body }) => db.wholesale.updateSeller(body ?? {}));
+on('POST', `${WS}/seller/submit/`, ({ db }) => db.wholesale.submit());
+on('POST', `${WS}/seller/documents/`, ({ db, body }) => db.wholesale.uploadDocument(body));
+on('DELETE', `${WS}/seller/documents/:id/`, ({ db, params }) => db.wholesale.deleteDocument(Number(params.id)));
+on('GET', `${WS}/offers/`, ({ db, query }) => {
+  const denied = db.wholesale.guard();
+  return denied ?? [200, paginate(db.wholesale.listOffers(query), query, 20)];
+});
+on('POST', `${WS}/offers/`, ({ db, body }) => db.wholesale.createOffer(body ?? {}));
+on('PATCH', `${WS}/offers/:id/`, ({ db, params, body }) => db.wholesale.updateOffer(Number(params.id), body ?? {}));
+on('DELETE', `${WS}/offers/:id/`, ({ db, params }) => db.wholesale.deleteOffer(Number(params.id)));
+on('GET', `${WS}/offers/:id/price/`, ({ db, params, query }) => db.wholesale.quote(Number(params.id), Number(query.get('quantity'))));
+
+// Phases 2-4 (mock/wholesaleTrade.ts)
+const T = (db: MockDb) => db.wholesaleTrade;
+const pageOf = (db: MockDb, rows: () => unknown[], query: URLSearchParams, size = 20): [number, unknown] =>
+  T(db).guard() ?? [200, paginate(rows(), query, size)];
+on('GET', `${WS}/overview/`, ({ db }) => T(db).overview());
+on('GET', `${WS}/buyer/`, ({ db }) => T(db).buyerProfile());
+on('PATCH', `${WS}/buyer/`, ({ db, body }) => T(db).updateBuyerProfile(body ?? {}));
+on('POST', `${WS}/buyer/submit/`, ({ db }) => T(db).submitBuyerProfile());
+on('GET', `${WS}/market/`, ({ db, query }) => {
+  const rows = T(db).market(query);
+  return Array.isArray(rows) && typeof rows[0] !== 'number' ? [200, paginate(rows as unknown[], query, 20)] : (rows as [number, unknown]);
+});
+on('GET', `${WS}/market/compare/`, ({ db, query }) => T(db).compare(Number(query.get('master')), query.get('units') ? Number(query.get('units')) : null));
+on('GET', `${WS}/market/suppliers/`, ({ db, query }) => T(db).suppliers(query));
+on('GET', `${WS}/market/:id/`, ({ db, params, query }) => T(db).offer(Number(params.id), query.get('quantity') ? Number(query.get('quantity')) : null));
+on('POST', `${WS}/suppliers/:id/`, ({ db, params, body }) => T(db).updateSupplier(Number(params.id), body));
+on('GET', `${WS}/cart/`, ({ db }) => T(db).cart());
+on('POST', `${WS}/cart/`, ({ db, body }) => T(db).addToCart(body));
+on('PATCH', `${WS}/cart/:id/`, ({ db, params, body }) => T(db).updateCartItem(Number(params.id), body));
+on('DELETE', `${WS}/cart/:id/`, ({ db, params }) => T(db).removeCartItem(Number(params.id)));
+on('POST', `${WS}/checkout/`, ({ db, body, headers }) => T(db).checkout(body, headers['idempotency-key']));
+on('POST', `${WS}/checkouts/:id/pay/`, ({ db, params }) => T(db).pay(Number(params.id)));
+on('POST', `${WS}/checkouts/:id/verify/`, ({ db, params, body }) => {
+  const res = T(db).verify(Number(params.id), body);
+  // No supplier works behind the mock: its made-up suppliers dispatch at once, so goods receipt can be tried.
+  if (res[0] === 200) T(db).orders().forEach((o) => o.checkout_id === Number(params.id) && T(db).simulateSupplier(o));
+  return res;
+});
+on('POST', `${WS}/checkouts/:id/cancel/`, ({ db, params }) => T(db).cancelCheckout(Number(params.id)));
+on('GET', `${WS}/purchases/`, ({ db, query }) => pageOf(db, () => T(db).listOrders('buyer', query), query));
+on('GET', `${WS}/purchases/:id/`, ({ db, params }) => T(db).order('buyer', Number(params.id)));
+on('POST', `${WS}/purchases/:id/shipments/:sid/receive/`, ({ db, params, body }) => T(db).receive(Number(params.id), Number(params.sid), body));
+on('POST', `${WS}/purchases/:id/:action/`, ({ db, params, body }) => T(db).orderAction('buyer', Number(params.id), params.action, body));
+on('GET', `${WS}/sales/`, ({ db, query }) => pageOf(db, () => T(db).listOrders('seller', query), query));
+on('GET', `${WS}/sales/:id/`, ({ db, params }) => T(db).order('seller', Number(params.id)));
+on('POST', `${WS}/sales/:id/shipments/`, ({ db, params, body }) => T(db).dispatch(Number(params.id), body));
+on('POST', `${WS}/sales/:id/shipments/:sid/delivered/`, ({ db, params }) => T(db).delivered(Number(params.id), Number(params.sid)));
+on('POST', `${WS}/sales/:id/:action/`, ({ db, params, body }) => T(db).orderAction('seller', Number(params.id), params.action, body));
+on('GET', `${WS}/warehouses/`, ({ db }) => T(db).warehouses());
+on('POST', `${WS}/warehouses/`, ({ db, body }) => T(db).saveWarehouse(null, body));
+on('PATCH', `${WS}/warehouses/:id/`, ({ db, params, body }) => T(db).saveWarehouse(Number(params.id), body));
+on('DELETE', `${WS}/warehouses/:id/`, ({ db, params }) => T(db).deleteWarehouse(Number(params.id)));
+on('GET', `${WS}/buyers/`, ({ db, query }) => T(db).buyers(query));
+on('POST', `${WS}/buyers/:id/:decision/`, ({ db, params }) => T(db).decideBuyer(Number(params.id), params.decision));
+on('GET', `${WS}/prices/`, ({ db, query }) => pageOf(db, () => T(db).prices().filter((p) => !query.get('buyer') || p.buyer_shop_id === Number(query.get('buyer'))), query));
+on('POST', `${WS}/prices/`, ({ db, body }) => T(db).savePrice(null, body ?? {}));
+on('PATCH', `${WS}/prices/:id/`, ({ db, params, body }) => T(db).savePrice(Number(params.id), body ?? {}));
+on('DELETE', `${WS}/prices/:id/`, ({ db, params }) => T(db).deletePrice(Number(params.id)));
+on('GET', `${WS}/rfq/`, ({ db, query }) => pageOf(db, () => T(db).rfqList('buyer', query), query));
+on('POST', `${WS}/rfq/`, ({ db, body }) => T(db).createRfq(body));
+on('GET', `${WS}/rfq/:id/`, ({ db, params }) => T(db).rfq('buyer', Number(params.id)));
+on('POST', `${WS}/rfq/:id/cancel/`, ({ db, params }) => T(db).cancelRfq(Number(params.id)));
+on('POST', `${WS}/rfq/:id/quotations/:qid/accept/`, ({ db, params, headers }) => T(db).acceptQuotation(Number(params.id), Number(params.qid), headers['idempotency-key']));
+on('GET', `${WS}/quotations/`, ({ db, query }) => pageOf(db, () => T(db).rfqList('seller', query), query));
+on('GET', `${WS}/quotations/:id/`, ({ db, params }) => T(db).rfq('seller', Number(params.id)));
+on('POST', `${WS}/quotations/:id/quote/`, ({ db, params, body }) => T(db).sendQuotation(Number(params.id), body));
+on('POST', `${WS}/quotations/:id/withdraw/`, ({ db, params }) => T(db).withdrawQuotation(Number(params.id)));
+on('GET', `${WS}/reports/sales/`, ({ db }) => T(db).report('sales'));
+on('GET', `${WS}/reports/purchases/`, ({ db }) => T(db).report('purchases'));
+on('GET', `${WS}/replenishment/`, ({ db, query }) => T(db).replenishment(Number(query.get('cover_days') ?? 14)));
 // ─── Digital products (api-services apps.digital) ───
 const DG = '/vendor/dashboard/api/digital-products';
 on('GET', `${DG}/limits/`, ({ db }) => db.digital.limits());

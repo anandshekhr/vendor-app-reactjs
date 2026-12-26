@@ -37,8 +37,11 @@ import type {
 } from '@/types/api';
 import { createPrintingMock } from './printing';
 import { createDigitalMock } from './digital';
+import { createWholesaleMock } from './wholesale';
+import { createWholesaleTradeMock } from './wholesaleTrade';
 
-type Product = ProductDetail & { barcode: string | null; barcode_type: string | null; category_name: string | null };
+export type MockProduct = ProductDetail & { barcode: string | null; barcode_type: string | null; category_name: string | null };
+type Product = MockProduct;
 type Booking = BookingListItem & { end_time: string; created_at: string };
 
 const TRANSITIONS: Record<string, string[]> = {
@@ -519,6 +522,7 @@ export function createMockDb() {
     created_at: iso(100000),
   };
 
+  const wholesale = createWholesaleMock(() => masterCatalog, (name) => products.find((p) => p.name === name)?.stock ?? 0);
   const db = {
     me,
     shop,
@@ -552,6 +556,14 @@ export function createMockDb() {
     },
     printing: createPrintingMock(),
     digital: createDigitalMock(),
+    wholesale,
+    wholesaleTrade: createWholesaleTradeMock({
+      guard: () => wholesale.guard(),
+      current: () => wholesale.current(),
+      masters: () => masterCatalog,
+      products: () => products,
+      addProduct: (p) => products.push(p),
+    }),
     onboardingCategories: [
       { id: 10, name: 'Grocery', parent_category: null, category_type: 'product', children: [{ id: 11, name: 'Dairy', parent_category: 10, category_type: 'product', children: [] }] },
       { id: 20, name: 'Salon', parent_category: null, category_type: 'service', children: [] },
