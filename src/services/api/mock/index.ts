@@ -618,7 +618,16 @@ on('GET', '/vendor/dashboard/api/products/', ({ db, query }) => {
     .map(db.productListItem);
   return [200, paginate(rows, query)];
 });
-on('POST', '/vendor/dashboard/api/products/', ({ db, body }) => [201, db.createProduct(body)]);
+// Like the server, a barcode (or generate_barcode) sent with the create is saved with it, or nothing is saved.
+on('POST', '/vendor/dashboard/api/products/', ({ db, body }) => {
+  const code = typeof body?.barcode === 'string' ? body.barcode.trim() : '';
+  if (code && db.products.some((p) => p.barcode === code)) return [400, { barcode: ['Another product in your shop already uses this barcode.'] }];
+  const p = db.createProduct(body);
+  if (code) Object.assign(p, { barcode: code, barcode_type: body.barcode_type ?? null });
+  else if (body?.generate_barcode) Object.assign(p, { barcode: `TNBS001${String(p.id).padStart(6, '0')}`, barcode_type: 'CODE128' });
+  return [201, p];
+});
+on('GET', '/api/v2/vendors/barcodes/settings/', () => [200, { auto_generate: false, default_config: {}, sheet_signature: '', next_position: 0, updated_at: new Date().toISOString() }]);
 on('GET', '/vendor/dashboard/api/brands/', () => [200, [{ id: 1, name: 'Amul' }, { id: 2, name: 'Britannia' }, { id: 3, name: 'Mother Dairy' }]]);
 on('GET', '/vendor/dashboard/api/products/:id/', ({ db, params }) => {
   const p = db.products.find((x) => x.id === Number(params.id));

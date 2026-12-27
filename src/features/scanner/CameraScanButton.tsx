@@ -7,7 +7,7 @@ import { normalizeBarcode } from '@/services/scanner/dedupe';
 import { cn } from '@/utils/cn';
 
 /** ZXing's BarcodeFormat number -> the product form's barcode type. */
-const FORMAT_TYPES: Record<string, string> = { '7': 'EAN13', '6': 'EAN8', '14': 'UPC', '15': 'UPC', '4': 'CODE128', '2': 'CODE39', '11': 'QR' };
+const FORMAT_TYPES: Record<string, string> = { '7': 'EAN13', '6': 'EAN8', '14': 'UPC', '15': 'UPCE', '4': 'CODE128', '2': 'CODE39', '11': 'QR' };
 export function barcodeTypeFromFormat(format: string): string {
   return FORMAT_TYPES[format] ?? 'OTHER';
 }

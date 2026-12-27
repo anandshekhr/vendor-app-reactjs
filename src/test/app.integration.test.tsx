@@ -157,7 +157,7 @@ describe('withdrawals', () => {
 });
 
 describe('product creation', () => {
-  it('creates a product and registers its barcode through the server', async () => {
+  it('creates a product with its barcode in one request to the server', async () => {
     const user = userEvent.setup();
     const { db, router } = renderApp('/products/new?barcode=8900000099999', { authenticated: true });
     await user.type(await screen.findByLabelText(/^Product name/), 'Test Ghee 500ml');
@@ -171,6 +171,20 @@ describe('product creation', () => {
     const created = db.products.find((p) => p.name === 'Test Ghee 500ml')!;
     expect(created).toMatchObject({ stock: 8, barcode: '8900000099999' });
     expect(created.sku).toMatch(/^SKU-/); // server-generated
+  });
+
+  it('generates a shop barcode with the new product when asked', async () => {
+    const user = userEvent.setup();
+    const { db, router } = renderApp('/products/new', { authenticated: true });
+    await user.type(await screen.findByLabelText(/^Product name/), 'Loose Jaggery 1kg');
+    await user.type(screen.getByLabelText(/^Selling price/), '90');
+    await user.type(screen.getByLabelText(/^MRP/), '95');
+    await user.click(screen.getByLabelText('Generate a shop barcode for this product'));
+    await user.click(screen.getByRole('button', { name: 'Create product' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/products'));
+    const created = db.products.find((p) => p.name === 'Loose Jaggery 1kg')!;
+    expect(created.barcode).toMatch(/^TNBS\d{9}$/);
+    expect(created.barcode_type).toBe('CODE128');
   });
 
   it('shows validation errors without calling the server', async () => {
