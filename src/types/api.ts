@@ -630,7 +630,7 @@ export interface ScannedProduct {
   price_includes_gst?: boolean;
 }
 
-export type BarcodeType = 'EAN13' | 'EAN8' | 'UPC' | 'CODE128' | 'CODE39' | 'QR' | 'OTHER';
+export type BarcodeType = 'EAN13' | 'EAN8' | 'UPC' | 'UPCE' | 'CODE128' | 'CODE39' | 'QR' | 'OTHER';
 
 export interface MasterCatalogItem {
   id: number;
