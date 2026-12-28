@@ -22,7 +22,7 @@ export function WithdrawalsPage() {
       <PageHeader
         backTo="/wallet"
         title="Withdrawals"
-        description="Payout requests and their status."
+        description="Money sent from your wallet to your bank. Earnings from delivered orders are paid out automatically every day; you can also ask for a withdrawal any time."
         actions={
           <Button leftIcon={<ArrowDownToLine className="h-4 w-4" />} onClick={() => setParams({ new: '1' })}>
             New withdrawal
@@ -39,11 +39,29 @@ export function WithdrawalsPage() {
           onRowClick={(w) => navigate(`/wallet/withdrawals/${w.id}`)}
           empty={<EmptyState icon={<ArrowDownToLine className="h-5 w-5" />} title="No withdrawals yet" />}
           columns={[
-            { key: 'id', header: 'Request', cell: (w) => <span className="font-medium">#{w.id}</span> },
+            {
+              key: 'id',
+              header: 'Request',
+              cell: (w) => (
+                <span className="font-medium">
+                  #{w.id}
+                  {w.source === 'auto' && <span className="ml-1.5 text-xs font-normal text-ink-muted">Daily payout</span>}
+                </span>
+              ),
+            },
             { key: 'date', header: 'Requested', cell: (w) => formatDateTime(w.created_at) },
             { key: 'amount', header: 'Amount', align: 'right', cell: (w) => formatCurrency(w.amount) },
             { key: 'bank', header: 'Account', cell: (w) => `${w.bank_name ?? '—'} ${w.account_masked}`, hideOnMobile: true },
-            { key: 'status', header: 'Status', cell: (w) => <StatusBadge status={w.status} label={w.status_display} /> },
+            {
+              key: 'status',
+              header: 'Status',
+              cell: (w) => (
+                <div>
+                  <StatusBadge status={w.status} label={w.status_display} />
+                  {w.payout_failure_reason && <p className="mt-0.5 max-w-[240px] text-xs text-red-600">{w.payout_failure_reason}. The amount is back in your wallet.</p>}
+                </div>
+              ),
+            },
             { key: 'ref', header: 'Reference', cell: (w) => w.transaction_id || '—', hideOnMobile: true },
           ]}
         />

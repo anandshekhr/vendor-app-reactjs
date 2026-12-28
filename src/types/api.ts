@@ -1007,6 +1007,10 @@ export interface Withdrawal {
   transaction_id: string;
   created_at: ISODateTime;
   processed_at: ISODateTime | null;
+  /** 'auto' = paid automatically from your order earnings (daily). */
+  source?: 'vendor' | 'auto';
+  /** Why the bank transfer failed (the money is back in the wallet). */
+  payout_failure_reason?: string;
 }
 
 // ─── Chat ────────────────────────────────────────────────────────────────────
