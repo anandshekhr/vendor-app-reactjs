@@ -25,6 +25,7 @@ const InventoryPage = page(() => import('@/features/inventory/InventoryPage'), '
 const MovementsPage = page(() => import('@/features/inventory/MovementsPage'), 'MovementsPage');
 const LowStockPage = page(() => import('@/features/inventory/LowStockPage'), 'LowStockPage');
 const ScannerPage = page(() => import('@/features/scanner/ScannerPage'), 'ScannerPage');
+const BarcodesPage = page(() => import('@/features/barcodes/BarcodesPage'), 'BarcodesPage');
 const PosPage = page(() => import('@/features/pos/PosPage'), 'PosPage');
 const PosSalesPage = page(() => import('@/features/pos/PosSalesPage'), 'PosSalesPage');
 const PosSaleDetailPage = page(() => import('@/features/pos/PosSaleDetailPage'), 'PosSaleDetailPage');
@@ -120,6 +121,7 @@ export const routes: RouteObject[] = [
       { path: 'inventory/movements', element: gated('inventory', <MovementsPage />) },
       { path: 'inventory/low-stock', element: gated('inventory', <LowStockPage />) },
       { path: 'scanner', element: gated('scanner', <ScannerPage />) },
+      { path: 'barcodes', element: gated('barcodes', <BarcodesPage />) },
       { path: 'pos', element: gated('pos', <PosPage />) },
       { path: 'pos/sales', element: gated('pos', <PosSalesPage />) },
       { path: 'pos/sales/:id', element: gated('pos', <PosSaleDetailPage />) },

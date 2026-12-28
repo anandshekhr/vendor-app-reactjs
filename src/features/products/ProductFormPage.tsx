@@ -19,13 +19,14 @@ import {
   useGetProductV2Query,
   useGetUnitsQuery,
   useGetBrandsQuery,
-  useRegisterBarcodeMutation,
   useUpdateProductMutation,
 } from './api';
 import { unitFitsCategory, unitsForCategory } from './units';
 import { BARCODE_TYPES, PRODUCT_TYPES, emptyProduct, MAX_IMAGE_BYTES, productSchema, toProductPayload, type ProductFormValues } from './productSchema';
 import { compressImage, formatBytes } from '@/utils/imageCompress';
 import { uploadProductImage, type UploadOutcome } from '@/services/upload/productImages';
+import { ProductBarcodesPanel } from '@/features/barcodes/ProductBarcodesPanel';
+import { useGetBarcodeSettingsQuery } from '@/features/barcodes/api';
 
 function fromProduct(p: ProductDetail, barcode: string | null, barcodeType: string | null): ProductFormValues {
   return {
@@ -88,7 +89,9 @@ export function ProductFormPage() {
   const [create, createState] = useCreateProductMutation();
   const [update, updateState] = useUpdateProductMutation();
   const [remove, removeState] = useDeleteProductMutation();
-  const [registerBarcode] = useRegisterBarcodeMutation();
+  // New products: a typed/scanned barcode or "generate" goes with the create, so a bad barcode saves nothing.
+  const [generateBarcode, setGenerateBarcode] = useState(false);
+  const barcodeSettings = useGetBarcodeSettingsQuery(undefined, { skip: isEdit });
   const [image, setImage] = useState<File | null>(null);
   const [seoImage, setSeoImage] = useState<File | null>(null);
   const [removeBackground, setRemoveBackground] = useState(false);
@@ -129,7 +132,6 @@ export function ProductFormPage() {
     () => unitsForCategory(categories.data ?? [], units.data ?? [], categoryId, unitId),
     [categories.data, units.data, categoryId, unitId],
   );
-  const originalBarcode = productV2.data?.barcode ?? '';
 
   /** Compress a chosen photo; returns null (and says why) when it can't be used. */
   const prepareImage = async (f: File | undefined, which: 'image' | 'seo'): Promise<File | null> => {
@@ -173,23 +175,19 @@ export function ProductFormPage() {
 
   const onSubmit = handleSubmit(async (values) => {
     const payload = toProductPayload(values, !isEdit);
+    const barcode = values.barcode?.trim() ?? '';
+    const createPayload = barcode
+      ? { ...payload, barcode, barcode_type: values.barcode_type }
+      : generateBarcode
+        ? { ...payload, generate_barcode: true }
+        : payload;
     try {
-      const saved = isEdit ? await update({ id: productId, data: payload }).unwrap() : await create(payload).unwrap();
+      const saved = isEdit ? await update({ id: productId, data: payload }).unwrap() : await create(createPayload as typeof payload).unwrap();
       const photos = await uploadPhotos(saved.id, values.name || saved.sku);
       const queued = photos.some((o) => o.kind === 'queued');
       const rejected = photos.find((o): o is Extract<UploadOutcome, { kind: 'rejected' }> => o.kind === 'rejected');
       if (rejected) toast.error('Product saved, but the photo was refused', rejected.reason);
       else if (queued) toast.warning('Product saved. The photo will upload when your internet is better.', 'You can keep working; it uploads in the background.');
-      const barcode = values.barcode?.trim() ?? '';
-      if (barcode && barcode !== originalBarcode) {
-        try {
-          await registerBarcode({ product_id: saved.id, barcode, barcode_type: values.barcode_type }).unwrap();
-        } catch (err) {
-          toast.error('Product saved, but the barcode was rejected', err);
-          navigate(`/products/${saved.id}`, { replace: true });
-          return;
-        }
-      }
       if (!queued && !rejected) toast.success(
         isEdit ? 'Product updated' : 'Product created',
         image && removeBackground
@@ -416,33 +414,54 @@ export function ProductFormPage() {
               <Field label="Low-stock alert at" error={errors.low_stock_threshold?.message} hint="Flagged when stock is at or below this level.">
                 <Input inputMode="numeric" {...register('low_stock_threshold')} />
               </Field>
-              <Field label="Barcode" controlId="product-barcode" error={errors.barcode?.message} hint="Scan it with the camera or a handheld scanner, or type it. Must be unique in your shop.">
-                <div className="flex gap-2">
-                  <Input
-                    id="product-barcode"
-                    autoComplete="off"
-                    aria-invalid={errors.barcode ? true : undefined}
-                    aria-describedby={errors.barcode ? 'product-barcode-error' : 'product-barcode-hint'}
-                    className="min-w-0 flex-1"
-                    {...register('barcode')}
-                  />
-                  <CameraScanButton
-                    onScan={(code, type) => {
-                      setValue('barcode', code, { shouldDirty: true, shouldValidate: true });
-                      if ((BARCODE_TYPES as readonly string[]).includes(type)) setValue('barcode_type', type as (typeof BARCODE_TYPES)[number], { shouldDirty: true });
-                    }}
-                  />
+              {isEdit ? (
+                <div className="sm:col-span-2">
+                  <ProductBarcodesPanel productId={productId} />
                 </div>
-              </Field>
-              <Field label="Barcode type" error={errors.barcode_type?.message}>
-                <Select {...register('barcode_type')}>
-                  {BARCODE_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+              ) : (
+                <>
+                  <Field label="Barcode" controlId="product-barcode" error={errors.barcode?.message} hint="Scan it with the camera or a handheld scanner, or type it. Must be unique in your shop.">
+                    <div className="flex gap-2">
+                      <Input
+                        id="product-barcode"
+                        autoComplete="off"
+                        aria-invalid={errors.barcode ? true : undefined}
+                        aria-describedby={errors.barcode ? 'product-barcode-error' : 'product-barcode-hint'}
+                        className="min-w-0 flex-1"
+                        {...register('barcode')}
+                      />
+                      <CameraScanButton
+                        onScan={(code, type) => {
+                          setValue('barcode', code, { shouldDirty: true, shouldValidate: true });
+                          if ((BARCODE_TYPES as readonly string[]).includes(type)) setValue('barcode_type', type as (typeof BARCODE_TYPES)[number], { shouldDirty: true });
+                        }}
+                      />
+                    </div>
+                  </Field>
+                  <Field label="Barcode type" error={errors.barcode_type?.message}>
+                    <Select {...register('barcode_type')}>
+                      {BARCODE_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <div className="sm:col-span-2 space-y-1">
+                    <label className="flex items-center gap-2 text-sm">
+                      <Checkbox checked={generateBarcode} disabled={Boolean(watch('barcode')?.trim())} onChange={(e) => setGenerateBarcode(e.target.checked)} />
+                      Generate a shop barcode for this product
+                    </label>
+                    <p className="text-xs text-ink-muted">
+                      {watch('barcode')?.trim()
+                        ? 'The barcode above is used.'
+                        : barcodeSettings.data?.auto_generate
+                          ? 'Your shop generates barcodes automatically for products without one, so this one gets a barcode either way.'
+                          : 'A Code 128 barcode (TNBS…) that scans on your POS and prints on labels.'}
+                    </p>
+                  </div>
+                </>
+              )}
             </CardBody>
           </Card>
 

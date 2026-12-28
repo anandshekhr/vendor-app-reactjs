@@ -11,7 +11,7 @@ const wholeNumber = z
   .trim()
   .refine((v) => /^\d+$/.test(v), 'Enter a whole number (0 or more)');
 
-export const BARCODE_TYPES = ['EAN13', 'EAN8', 'UPC', 'CODE128', 'CODE39', 'QR', 'OTHER'] as const;
+export const BARCODE_TYPES = ['EAN13', 'EAN8', 'UPC', 'UPCE', 'CODE128', 'CODE39', 'QR', 'OTHER'] as const;
 export const PRODUCT_TYPES = [
   { value: 'PRODUCT', label: 'Physical product' },
   { value: 'SERVICE', label: 'Service' },
